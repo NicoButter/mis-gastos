@@ -1,7 +1,7 @@
 import hashlib
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -121,6 +121,76 @@ def general_available(household_id, today):
         effective_date__lte=today,
     ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
     return ledger_total - unassigned
+
+
+def financial_intervals(household_id, start, end, today):
+    if start > today:
+        return []
+    last_day = min(end - timedelta(days=1), today)
+    rows = list(
+        FinancialTransaction.objects.filter(
+            household_id=household_id,
+            status="posted",
+            effective_date__gte=start,
+            effective_date__lte=last_day,
+        )
+        .select_related("account")
+        .order_by("effective_date", "id")
+    )
+    boundaries = {}
+    for row in rows:
+        if row.type == "income" and row.recurring_income_month is not None:
+            boundaries.setdefault(row.effective_date, set()).add(row.account.name)
+
+    opening = (
+        general_available(household_id, start - timedelta(days=1))
+        if start > date.min
+        else Decimal("0")
+    )
+    intervals = []
+    beginnings = [(start, [])] + [(day, sorted(names)) for day, names in sorted(boundaries.items())]
+    for index, (beginning, sources) in enumerate(beginnings):
+        next_start = beginnings[index + 1][0] if index + 1 < len(beginnings) else None
+        ending = (
+            next_start - timedelta(days=1) if next_start and next_start > beginning else last_day
+        )
+        if next_start == beginning:
+            ending = beginning
+            movements = []
+        else:
+            movements = [
+                row
+                for row in rows
+                if row.effective_date >= beginning
+                and (not next_start or row.effective_date < next_start)
+            ]
+        income = sum((row.amount for row in movements if row.type == "income"), Decimal("0"))
+        expense = sum((row.amount for row in movements if row.type == "expense"), Decimal("0"))
+        other = sum(
+            (
+                row.amount if row.type == "opening" else -row.amount
+                for row in movements
+                if row.type in {"opening", "card_payment"}
+            ),
+            Decimal("0"),
+        )
+        closing = opening + income - expense + other
+        intervals.append(
+            {
+                "start": beginning,
+                "end": ending,
+                "sources": sources,
+                "before_first_receipt": index == 0,
+                "empty_before_receipt": next_start == beginning,
+                "opening": opening,
+                "income": income,
+                "expense": expense,
+                "other": other,
+                "closing": closing,
+            }
+        )
+        opening = closing
+    return intervals
 
 
 def save_income_rate(membership, account, month, amount):

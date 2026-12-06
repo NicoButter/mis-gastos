@@ -234,6 +234,19 @@ class InstallmentPurchaseSummaryOutput(serializers.Serializer):
     pending_amount = serializers.DecimalField(max_digits=24, decimal_places=2)
 
 
+class FinancialIntervalOutput(serializers.Serializer):
+    start = serializers.DateField()
+    end = serializers.DateField()
+    sources = serializers.ListField(child=serializers.CharField())
+    before_first_receipt = serializers.BooleanField()
+    empty_before_receipt = serializers.BooleanField()
+    opening = serializers.DecimalField(max_digits=24, decimal_places=2)
+    income = serializers.DecimalField(max_digits=24, decimal_places=2)
+    expense = serializers.DecimalField(max_digits=24, decimal_places=2)
+    other = serializers.DecimalField(max_digits=24, decimal_places=2)
+    closing = serializers.DecimalField(max_digits=24, decimal_places=2)
+
+
 class SummaryOutput(serializers.Serializer):
     installment_purchases = InstallmentPurchaseSummaryOutput(many=True)
     available_balances = AvailableBalanceOutput(many=True)
@@ -241,6 +254,7 @@ class SummaryOutput(serializers.Serializer):
     month = serializers.CharField()
     balance = serializers.DecimalField(max_digits=24, decimal_places=2)
     general_available = serializers.DecimalField(max_digits=24, decimal_places=2)
+    financial_intervals = FinancialIntervalOutput(many=True)
     income = serializers.DecimalField(max_digits=24, decimal_places=2)
     pending_recurring_income = serializers.DecimalField(max_digits=24, decimal_places=2)
     projected_income = serializers.DecimalField(max_digits=24, decimal_places=2)

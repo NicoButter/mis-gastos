@@ -37,6 +37,28 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
           @if (expenses().length) { <button class="mt-3 underline text-sm" (click)="showExpenses.set(true)">Ver todos</button> }
         </article>
       </section>
+      <section class="finance-card mt-6" aria-label="Actividad entre cobros">
+        <h2 class="text-lg font-bold">Actividad entre cobros</h2>
+        @if ((data.financial_intervals ?? []).length) {
+          <p class="mt-2 text-sm text-slate-500">{{ data.financial_intervals!.length }} intervalos · gastos por fecha efectiva</p>
+          <button class="mt-2 text-sm underline" (click)="showIntervals.set(true)">Ver detalle</button>
+        } @else { <p class="mt-2 text-sm text-slate-500">Todavía no hay actividad para este período.</p> }
+      </section>
+      @if (showIntervals()) {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" (click)="showIntervals.set(false)" (keydown.escape)="showIntervals.set(false)">
+          <section role="dialog" aria-modal="true" aria-labelledby="intervals-title" class="finance-card w-full max-w-2xl max-h-[85vh] overflow-auto" (click)="$event.stopPropagation()">
+            <div class="flex justify-between gap-3"><h2 id="intervals-title" class="text-xl font-bold">Actividad entre cobros</h2><button autofocus (click)="showIntervals.set(false)">Cerrar</button></div>
+            <p class="mt-2 text-sm text-slate-500">Las cuotas afectan estos fondos cuando se pagan. El gasto mensual incluye las cuotas por vencimiento.</p>
+            @for (interval of data.financial_intervals ?? []; track $index) {
+              <article class="border-b border-slate-200 dark:border-slate-700 py-4" data-testid="financial-interval">
+                <h3 class="font-semibold">{{ interval.before_first_receipt ? 'Fondos acumulados antes del primer cobro' : interval.sources.join(' · ') }}</h3>
+                <p class="mt-1 text-sm text-slate-500">{{ interval.start }} · {{ interval.empty_before_receipt ? 'Antes de los cobros de ese día' : interval.end }}</p>
+                <dl class="account-totals"><div><dt>Fondos al comienzo</dt><dd>{{ money(interval.opening, data.currency) }}</dd></div><div><dt>Ingresos efectivos</dt><dd>{{ money(interval.income, data.currency) }}</dd></div><div><dt>Gastos registrados</dt><dd>{{ money(interval.expense, data.currency) }}</dd></div>@if (interval.other !== '0.00') { <div><dt>Otros movimientos</dt><dd>{{ money(interval.other, data.currency) }}</dd></div> }<div><dt>Disponible al finalizar</dt><dd>{{ money(interval.closing, data.currency) }}</dd></div></dl>
+              </article>
+            }
+          </section>
+        </div>
+      }
       @if (currentIncome(); as current) {
         @if (recurringAccounts().length) {
           <section class="finance-card mt-6" aria-label="Cobros de este mes">
@@ -81,7 +103,7 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
 })
 export class DashboardPageComponent {
   readonly auth = inject(AuthService); private readonly finance = inject(FinanceService); readonly summary = signal<Summary | null>(null); readonly loading = signal(false); readonly error = signal(''); readonly money = money;
-  readonly expenses = signal<Operation[]>([]); readonly showExpenses = signal(false);
+  readonly expenses = signal<Operation[]>([]); readonly showExpenses = signal(false); readonly showIntervals = signal(false);
   readonly currentIncome = signal<{ month: string; date: string; accounts: FinancialAccount[] } | null>(null);
   readonly incomeForm = signal(false); readonly incomeBusy = signal(false); readonly incomeError = signal('');
   selectedIncome = ''; private incomeKey = ''; private incomeFingerprint = '';
@@ -117,6 +139,6 @@ export class DashboardPageComponent {
     const absolute = total < 0n ? -total : total;
     return `${total < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
   }
-  changePeriod(value: string): void { this.month = value; void this.load(); }
+  changePeriod(value: string): void { this.month = value; this.showIntervals.set(false); void this.load(); }
   async load(): Promise<void> { const version = ++this.version; this.loading.set(true); this.error.set(''); this.summary.set(null); this.expenses.set([]); this.showExpenses.set(false); const month = this.month; const [year, part] = month.split('-').map(Number); const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0); const end = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][part - 1]; try { const [data, expenses, current] = await Promise.all([this.finance.read<Summary>('dashboard/summary/', { month }), this.finance.all<Operation>('transactions', { from: `${month}-01`, to: `${month}-${String(end).padStart(2, '0')}`, type: 'expense', status: 'posted', ordering: '-effective_date' }), this.finance.read<{ month: string; date: string; accounts: FinancialAccount[] }>('dashboard/current-income/')]); if (version === this.version) { this.summary.set(data); this.expenses.set(expenses); this.currentIncome.set(current); } } catch (error) { if (version === this.version) this.error.set(financeError(error)); } finally { if (version === this.version) this.loading.set(false); } }
 }

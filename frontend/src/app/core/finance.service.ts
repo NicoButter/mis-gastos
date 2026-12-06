@@ -25,12 +25,18 @@ export interface CardPurchase { id: string; card_id: string | null; creditor: st
 export interface RecurringOccurrence { id: string; recurring_id: string; name: string; amount: string; due_date: string; status: string; account_id: string | null; payment_id: string | null; paid_date: string | null; account_name: string | null; }
 export interface RecurringExpense { id: string; name: string; category_id: string; amount: string; start_date: string; due_day: number; account_id: string | null; status: string; can_edit: boolean; occurrences: RecurringOccurrence[]; }
 export interface InstallmentPurchaseSummary { id: string; description: string; card_name: string | null; creditor: string; amount: string; installments_count: number; paid_installments: number; remaining_installments: number; paid_amount: string; pending_amount: string; }
+export interface FinancialInterval {
+  start: string; end: string; sources: string[]; before_first_receipt: boolean;
+  empty_before_receipt: boolean; opening: string; income: string; expense: string;
+  other: string; closing: string;
+}
 export interface Summary {
   installment_purchases?: InstallmentPurchaseSummary[]; upcoming_recurring?: RecurringOccurrence[];
   available_balances: { currency: string; amount: string }[]; card_pending?: string;
   upcoming_installments?: CardInstallment[]; currency: string; month: string; balance: string;
   income: string; expense: string; net: string; count: number; accounts: FinancialAccount[];
   general_available: string;
+  financial_intervals?: FinancialInterval[];
   recent: Operation[]; distribution: { name: string; amount: string }[];
   pending_recurring_income?: string;
   projected_income?: string;

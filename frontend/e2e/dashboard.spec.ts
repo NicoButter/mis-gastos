@@ -29,6 +29,13 @@ test('avisa cobros recurrentes desde el panel', async ({ page }) => {
   await expect(status.getByRole('button', { name: 'Avisar que cobré' })).toHaveCount(0);
   await expect(page.getByTestId('available-balance')).toContainText('1.500,00');
   await expect(page.getByTestId('monthly-income')).toContainText('1.500,00');
+  const activity = page.getByRole('region', { name: 'Actividad entre cobros' });
+  await activity.getByRole('button', { name: 'Ver detalle' }).click();
+  const intervals = page.getByRole('dialog', { name: 'Actividad entre cobros' });
+  await expect(intervals.getByTestId('financial-interval')).toHaveCount(2);
+  await expect(intervals).toContainText('Cámara · Gremio');
+  await expect(intervals).toContainText('1.500,00');
+  await intervals.getByRole('button', { name: 'Cerrar' }).click();
   await page.getByRole('button', { name: 'Mes anterior' }).click();
   await expect(status).toContainText('2 de 2 ingresos confirmados');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

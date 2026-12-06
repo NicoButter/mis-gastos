@@ -144,6 +144,73 @@ def test_card_payment_is_outflow_not_a_second_expense(context):
     assert march["general_available"] == "183.33"
 
 
+def test_financial_intervals_group_same_day_and_recalculate(context):
+    client, user, home, _ = context
+    source = account(client, "Cámara", "100")
+    target = account(client, "Gremio", "0")
+    for day, kind, amount, account_id, extra in [
+        ("2026-10-02", "expense", "10", None, {}),
+        ("2026-10-05", "income", "30", source, {"recurring_income_month": "2026-10"}),
+        ("2026-10-05", "income", "20", target, {"recurring_income_month": "2026-10"}),
+        ("2026-10-05", "expense", "5", source, {}),
+        ("2026-10-10", "income", "7", source, {}),
+        ("2026-10-15", "income", "40", target, {"recurring_income_month": "2026-10"}),
+        ("2026-10-20", "expense", "3", None, {}),
+    ]:
+        if extra:
+            from apps.wallets.models import AccountIncomeRate
+
+            AccountIncomeRate.objects.get_or_create(
+                account_id=account_id,
+                effective_month=date(2026, 10, 1),
+                defaults={"amount": "100"},
+            )
+        result = post(
+            client,
+            "transactions",
+            payload(
+                home,
+                account_id,
+                kind,
+                amount,
+                effective_date=day,
+                **extra,
+            ),
+        )
+        assert result.status_code == 201, result.data
+        if day == "2026-10-20":
+            last = result.data
+    with patch("apps.transactions.views.timezone.localdate", return_value=date(2026, 10, 25)):
+        summary = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+        intervals = summary["financial_intervals"]
+        assert len(intervals) == 3
+        assert [row["expense"] for row in intervals] == ["10.00", "5.00", "3.00"]
+        assert intervals[0]["opening"] == "100.00" and intervals[0]["closing"] == "90.00"
+        assert intervals[1]["sources"] == ["Cámara", "Gremio"]
+        assert intervals[1]["income"] == "57.00" and intervals[1]["closing"] == "142.00"
+        assert intervals[2]["opening"] == "142.00" and intervals[2]["closing"] == "179.00"
+        assert intervals[2]["end"] == "2026-10-25"
+        assert summary["general_available"] == intervals[-1]["closing"]
+        assert summary["expense"] == "18.00"
+        assert (
+            post(client, f"transactions/{last['id']}/void", {"expected_revision": 1}).status_code
+            == 200
+        )
+        changed = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+        assert changed["financial_intervals"][-1]["closing"] == "182.00"
+        other = Household.objects.create(name="Otro")
+        HouseholdMembership.objects.create(user=user, household=other, role="owner")
+        session = client.session
+        session["active_household_id"] = str(other.pk)
+        session.save()
+        assert (
+            client.get("/api/v1/dashboard/summary/?month=2026-10").data["financial_intervals"][0][
+                "closing"
+            ]
+            == "0.00"
+        )
+
+
 def test_general_available_accumulates_real_flows_and_unassigned_expenses(context):
     client, user, home, _ = context
     source = account(client, "Efectivo", "100")

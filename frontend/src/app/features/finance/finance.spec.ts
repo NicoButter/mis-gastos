@@ -173,7 +173,7 @@ describe('financial screens', () => {
     expect(purchase).toContain('225,00');
     expect(purchase).toContain('375,00');
     expect(element.querySelectorAll('.dashboard-kpis > article')).toHaveLength(3);
-    expect(element.querySelectorAll('section')).toHaveLength(2);
+    expect(element.querySelectorAll('section')).toHaveLength(3);
     for (const title of ['Resultado del mes', 'Cuentas y saldos', 'Gastos por categoría', 'Últimos movimientos', 'Próximos gastos recurrentes']) expect(element.textContent).not.toContain(title);
     expect(element.textContent).toContain('Dinero disponible acumulado');
   });

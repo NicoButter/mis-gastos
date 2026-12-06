@@ -382,6 +382,9 @@ class SummaryView(TenantMixin, APIView):
                     "general_available": services.general_available(
                         self.membership.household_id, timezone.localdate()
                     ),
+                    "financial_intervals": services.financial_intervals(
+                        self.membership.household_id, start, end, timezone.localdate()
+                    ),
                     "income": income,
                     "pending_recurring_income": pending_income,
                     "projected_income": income + pending_income,
