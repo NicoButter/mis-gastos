@@ -23,7 +23,7 @@ import { PeriodSelectorComponent, validMonth } from '../../shared/period-selecto
           @if (account.recurring_income_amount != null) {
             <p class="mt-3 text-sm">Ingreso recurrente vigente · <strong>{{ money(account.recurring_income_amount, account.currency) }}</strong></p>
             @if (account.pending_recurring_income && account.pending_recurring_income !== '0.00') {
-              <p class="text-sm text-slate-500">Previsto para este mes</p>
+              <p class="text-sm text-slate-500">Pendiente del mes · {{ money(account.pending_recurring_income, account.currency) }}</p>
             }
           }
           <details class="mt-3 text-sm"><summary class="cursor-pointer">Detalle de entradas y salidas</summary><dl class="account-totals"><div><dt>Saldo inicial registrado</dt><dd>{{ money(account.monthly_opening ?? '0') }}</dd></div><div><dt>Pagos de cuotas</dt><dd>{{ money(account.monthly_card_payments ?? '0') }}</dd></div><div><dt>Transferencias recibidas</dt><dd>{{ money(account.monthly_transfer_in ?? '0') }}</dd></div><div><dt>Transferencias enviadas</dt><dd>{{ money(account.monthly_transfer_out ?? '0') }}</dd></div></dl><p class="mt-3 text-slate-500">Las transferencias y aperturas no son ingresos ni gastos. El pago de una cuota financiada es una salida: sus cuotas se contabilizan en el resumen del hogar, por vencimiento.</p></details><p class="break-words">{{ account.description }}</p><div class="mt-4 flex flex-wrap gap-3"><a class="text-brand-700 underline" routerLink="/app/transactions" [queryParams]="{account: account.id}">Movimientos</a>@if (canManage()) { <button (click)="edit(account)" class="text-brand-700 underline">Editar</button><button [disabled]="busy()" (click)="archive(account)" class="underline">{{ account.is_active ? 'Archivar' : 'Reactivar' }}</button> }</div></article>
@@ -45,7 +45,7 @@ import { PeriodSelectorComponent, validMonth } from '../../shared/period-selecto
           @if (incomeMonth && !validIncomeMonth()) {
             <p class="text-sm text-red-600">Elegí el mes actual o uno posterior.</p>
           }
-          <p class="text-sm text-slate-500">Usá 0 para dejar de prever este ingreso hasta el próximo cambio de importe. Si registrás un ingreso en esta cuenta, el panel muestra el importe registrado para ese mes.</p>
+          <p class="text-sm text-slate-500">Usá 0 para dejar de prever este ingreso hasta el próximo cambio de importe. Conciliá los cobros desde Movimientos.</p>
         }
         <div class="flex gap-3"><button class="btn-primary" [disabled]="form.invalid || busy() || !validIncomeMonth()">{{ busy() ? 'Guardando…' : 'Guardar cuenta' }}</button><button type="button" [disabled]="busy()" (click)="showForm.set(false)">Cancelar</button></div>
       </form></section>

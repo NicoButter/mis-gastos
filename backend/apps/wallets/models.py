@@ -23,10 +23,11 @@ class FinancialAccount(models.Model):
 
     @property
     def pending_recurring_income(self):
-        # A posted income in the selected account and month supersedes its forecast.
-        if getattr(self, "monthly_income", None):
+        if getattr(self, "recurring_income_settled", False):
             return Decimal("0")
-        return getattr(self, "recurring_income_amount", None) or Decimal("0")
+        expected = getattr(self, "recurring_income_amount", None) or Decimal("0")
+        received = getattr(self, "recurring_income_received", Decimal("0"))
+        return max(expected - received, Decimal("0"))
 
     class Meta:
         ordering = ["name", "id"]

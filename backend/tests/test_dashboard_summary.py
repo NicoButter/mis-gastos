@@ -205,7 +205,18 @@ def test_recurring_account_income_effective_months_and_confirmed_movements(conte
         assert summary("2027-02")["pending_recurring_income"] == "0.00"
         assert client.get("/api/v1/transactions/").data["count"] == 0
         assert client.get(path, {"month": "2026-11"}).data["recurring_income_amount"] == "125.50"
-        received = post(client, "transactions", payload(home, source, "income", "120.00"))
+        received = post(
+            client,
+            "transactions",
+            payload(
+                home,
+                source,
+                "income",
+                "120.00",
+                recurring_income_month="2026-10",
+                recurring_income_final=True,
+            ),
+        )
         assert received.status_code == 201, received.data
         assert change("2026-10", "130.00").status_code == 200
         october = summary("2026-10")
@@ -231,6 +242,75 @@ def test_recurring_account_income_effective_months_and_confirmed_movements(conte
         session.save()
         assert change("2026-11", "200.00").status_code == 404
         assert summary("2026-11")["pending_recurring_income"] == "0.00"
+
+
+def test_reconciliation_counts_only_linked_receipts_and_recalculates_on_correction(context):
+    client, _, home, _ = context
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 9, 10)):
+        created = post(
+            client,
+            "accounts",
+            {
+                "name": "Banco",
+                "kind": "bank",
+                "recurring_income_month": "2026-09",
+                "recurring_income_amount": "100.00",
+            },
+        )
+    assert created.status_code == 201, created.data
+    source = created.data["id"]
+
+    def receive(amount, **fields):
+        response = post(client, "transactions", payload(home, source, "income", amount, **fields))
+        assert response.status_code == 201, response.data
+        return response.data
+
+    def totals(month, real, pending, projected):
+        result = client.get("/api/v1/dashboard/summary/", {"month": month})
+        assert result.status_code == 200, result.data
+        assert (
+            result.data["income"],
+            result.data["pending_recurring_income"],
+            result.data["projected_income"],
+        ) == (real, pending, projected)
+        assert result.data["accounts"][0]["pending_recurring_income"] == pending
+
+    extraordinary = receive("100.00", description="Bono")
+    assert extraordinary["recurring_income_month"] is None
+    totals("2026-10", "100.00", "100.00", "200.00")
+    partial = receive("30.00", recurring_income_month="2026-10")
+    totals("2026-10", "130.00", "70.00", "200.00")
+    receive("20.00", recurring_income_month="2026-10")
+    totals("2026-10", "150.00", "50.00", "200.00")
+
+    final = receive("40.00", recurring_income_month="2026-10", recurring_income_final=True)
+    totals("2026-10", "190.00", "0.00", "190.00")
+    assert (
+        post(client, f"transactions/{final['id']}/void", {"expected_revision": 1}).status_code
+        == 200
+    )
+    totals("2026-10", "150.00", "50.00", "200.00")
+    corrected = client.patch(
+        f"/api/v1/transactions/{partial['id']}/",
+        {"amount": "80.00", "expected_revision": 1},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+    )
+    assert corrected.status_code == 200, corrected.data
+    assert corrected.data["recurring_income_month"] == "2026-10"
+    totals("2026-10", "200.00", "0.00", "200.00")
+
+    receive("115.00", effective_date="2026-12-02", recurring_income_month="2026-11")
+    totals("2026-09", "0.00", "100.00", "100.00")
+    totals("2026-11", "0.00", "0.00", "0.00")
+    totals("2026-12", "115.00", "100.00", "215.00")
+    for invalid in [
+        {"recurring_income_month": "2026-08"},
+        {"recurring_income_final": True},
+        {"recurring_income_month": "2026-13"},
+    ]:
+        response = post(client, "transactions", payload(home, source, "income", "10", **invalid))
+        assert response.status_code == 400, response.data
 
 
 def test_purchase_summary_counts_full_and_partial_payments_without_truncation(context):

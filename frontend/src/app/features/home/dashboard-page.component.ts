@@ -15,15 +15,18 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
     @if (summary(); as data) {
       <section class="dashboard-kpis mt-6" aria-label="Resumen financiero">
         <article class="finance-card" data-testid="monthly-income">
-          <h2 class="text-sm font-semibold text-slate-500">Ingresos totales del mes</h2>
-          <p class="kpi-amount text-brand-700 dark:text-teal-300">{{ monthlyIncome(data) }}</p>
-          @if (data.pending_recurring_income && data.pending_recurring_income !== '0.00') {
-            <p class="mt-2 text-xs text-slate-500">Incluye {{ money(data.pending_recurring_income, data.currency) }} de ingresos recurrentes previstos.</p>
-          }
-          @if (hasOpeningIncome(data)) { <p class="mt-2 text-xs text-slate-500">Incluye los saldos iniciales registrados este mes.</p> }
+          <h2 class="text-sm font-semibold text-slate-500">Total de ingresos proyectado</h2>
+          <p class="kpi-amount text-brand-700 dark:text-teal-300">{{ projectedIncome(data) }}</p>
+          <dl class="mt-4 text-sm">
+            <div class="flex flex-wrap justify-between gap-x-3 gap-y-1 py-1"><dt>Ingresos reales</dt><dd>{{ money(data.income, data.currency) }}</dd></div>
+            <div class="flex flex-wrap justify-between gap-x-3 gap-y-1 py-1"><dt>Ingresos previstos pendientes</dt><dd>{{ money(data.pending_recurring_income ?? '0', data.currency) }}</dd></div>
+            @if (hasOpeningIncome(data)) {
+              <div class="flex flex-wrap justify-between gap-x-3 gap-y-1 py-1"><dt>Saldos iniciales del mes</dt><dd>{{ openingTotal(data) }}</dd></div>
+            }
+          </dl>
           <dl class="mt-4 text-sm">
             @for (account of data.accounts; track account.id) {
-              <div class="flex justify-between gap-3 py-2" data-testid="account-income"><dt class="min-w-0 break-words">{{ account.name }}</dt><dd class="shrink-0 font-semibold">{{ accountIncome(account) }}</dd></div>
+              <div class="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2" data-testid="account-income"><dt class="min-w-0 break-words">{{ account.name }}</dt><dd class="font-semibold">{{ accountIncome(account) }}</dd></div>
             } @empty { <p class="text-slate-500">Todavía no hay cuentas.</p> }
           </dl>
         </article>
@@ -61,16 +64,16 @@ export class DashboardPageComponent {
   readonly auth = inject(AuthService); private readonly finance = inject(FinanceService); readonly summary = signal<Summary | null>(null); readonly loading = signal(false); readonly error = signal(''); readonly money = money;
   month = localDate().slice(0, 7); private version = 0;
   constructor() { effect(() => { const household = this.auth.activeHousehold()?.id; this.finance.changed(); ++this.version; this.summary.set(null); this.error.set(''); if (household) void this.load(); }); }
-  monthlyIncome(data: Summary): string {
-    return money(this.sumAmounts([
-      data.income, data.pending_recurring_income ?? '0',
-      ...data.accounts.map(account => account.monthly_opening ?? '0'),
-    ]), data.currency);
+  projectedIncome(data: Summary): string {
+    return money(data.projected_income ?? this.sumAmounts([data.income, data.pending_recurring_income ?? '0']), data.currency);
   }
   accountIncome(account: FinancialAccount): string {
     return money(this.sumAmounts([
-      account.monthly_income ?? '0', account.monthly_opening ?? '0', account.pending_recurring_income ?? '0',
+      account.monthly_income ?? '0', account.pending_recurring_income ?? '0',
     ]), account.currency);
+  }
+  openingTotal(data: Summary): string {
+    return money(this.sumAmounts(data.accounts.map(account => account.monthly_opening ?? '0')), data.currency);
   }
   hasOpeningIncome(data: Summary): boolean { return data.accounts.some(account => cents(account.monthly_opening ?? '0') !== 0n); }
   private sumAmounts(amounts: string[]): string {

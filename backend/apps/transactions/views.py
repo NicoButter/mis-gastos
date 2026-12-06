@@ -303,6 +303,9 @@ class SummaryView(TenantMixin, APIView):
                 }
             )
         account_list = list(services.accounts(self.membership.household_id, period))
+        pending_income = sum(
+            (account.pending_recurring_income for account in account_list), Decimal("0")
+        )
         available = {"ARS": Decimal("0")}
         for account in account_list:
             if account.is_active and account.kind in {"cash", "bank", "wallet"}:
@@ -355,10 +358,8 @@ class SummaryView(TenantMixin, APIView):
                     "month": raw,
                     "balance": sum((item.balance for item in account_list), Decimal("0")),
                     "income": income,
-                    "pending_recurring_income": sum(
-                        (account.pending_recurring_income for account in account_list),
-                        Decimal("0"),
-                    ),
+                    "pending_recurring_income": pending_income,
+                    "projected_income": income + pending_income,
                     "expense": expense,
                     "net": income - expense,
                     "count": current.exclude(type="opening").count(),

@@ -37,7 +37,7 @@ test('account editing updates the dashboard forecast by effective month', async 
   await page.goto('/app');
   const income = page.getByTestId('monthly-income');
   await expect(income.locator('.kpi-amount')).toContainText('1.200,00');
-  await expect(income).toContainText('ingresos recurrentes previstos');
+  await expect(income).toContainText('Ingresos previstos pendientes');
   await page.getByRole('button', { name: 'Mes anterior' }).click();
   await expect(income.locator('.kpi-amount')).toContainText('0,00');
   await page.getByRole('button', { name: 'Mes siguiente' }).click();
@@ -45,6 +45,34 @@ test('account editing updates the dashboard forecast by effective month', async 
   await page.getByRole('button', { name: 'Mes siguiente' }).click();
   await expect(income.getByTestId('account-income')).toContainText('1.450,00');
   await expect(page.getByTestId('available-balance')).toContainText('0,00');
+
+  await page.goto('/app/transactions');
+  for (const [amount, description, reconciliation] of [
+    ['100', 'Bono', ''], ['300', 'Adelanto de sueldo', 'partial'], ['850', 'Saldo de sueldo', 'final'],
+  ]) {
+    await page.getByRole('button', { name: 'Registrar movimiento' }).click();
+    await page.getByRole('combobox', { name: 'Operación', exact: true }).selectOption('income');
+    await page.getByLabel('Importe · ARS').fill(amount);
+    await page.getByRole('button', { name: 'Sueldo', exact: true }).click();
+    if (reconciliation) {
+      await page.getByRole('combobox', { name: 'Conciliación de ingreso' }).selectOption(reconciliation);
+    }
+    if (reconciliation) await expect(page.getByLabel('Mes del ingreso previsto')).toHaveValue(currentMonth);
+    await page.getByLabel('Descripción opcional').fill(description);
+    await page.getByRole('button', { name: 'Guardar ingreso' }).click();
+    await expect(page.getByRole('heading', { name: description, exact: true })).toBeVisible();
+    if (reconciliation === 'partial') {
+      await page.goto('/app');
+      await expect(income.locator('.kpi-amount')).toContainText('1.300,00');
+      await expect(income).toContainText('Ingresos reales$ 400,00');
+      await expect(income).toContainText('Ingresos previstos pendientes$ 900,00');
+      await page.goto('/app/transactions');
+    }
+  }
+  await page.goto('/app');
+  await expect(income.locator('.kpi-amount')).toContainText('1.250,00');
+  await expect(income).toContainText('Ingresos reales$ 1.250,00');
+  await expect(income).toContainText('Ingresos previstos pendientes$ 0,00');
 });
 
 test('dashboard hierarchy, current balance, monthly navigation and account flows', async ({ page }, testInfo) => {
@@ -101,7 +129,8 @@ test('dashboard hierarchy, current balance, monthly navigation and account flows
   await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true });
   await page.getByRole('button', { name: 'Mes anterior' }).click();
   await expect(page.getByLabel('Mes', { exact: true })).toHaveValue('2026-09');
-  await expect(page.getByTestId('monthly-income').locator('.kpi-amount')).toContainText('100,25');
+  await expect(page.getByTestId('monthly-income').locator('.kpi-amount')).toContainText('0,00');
+  await expect(page.getByTestId('monthly-income')).toContainText('Saldos iniciales del mes$ 100,25');
   await expect(page.getByTestId('monthly-expense')).toContainText('0,00');
   await expect(page.getByTestId('available-balance')).toContainText('170,30');
   await page.getByRole('button', { name: 'Mes siguiente' }).click();
@@ -121,7 +150,7 @@ test('dashboard hierarchy, current balance, monthly navigation and account flows
 });
 
 
-test('dashboard counts account openings in their month and preserves available balance', async ({ page }) => {
+test('dashboard shows account openings separately and preserves available balance', async ({ page }) => {
   await isolateHousehold(page, 'Dashboard aperturas');
   const { csrfToken } = await (await page.request.get('/api/v1/auth/csrf/')).json();
   const headers = { 'X-CSRFToken': csrfToken };
@@ -143,12 +172,14 @@ test('dashboard counts account openings in their month and preserves available b
   expect(expense.status()).toBe(201);
   await page.goto('/app');
   await page.getByLabel('Mes', { exact: true }).fill('2026-10');
-  await expect(page.getByTestId('monthly-income').locator('.kpi-amount')).toContainText('2.143.000,00');
-  await expect(page.getByTestId('account-income').filter({ hasText: 'Sueldo' })).toContainText('1.798.000,00');
-  await expect(page.getByTestId('account-income').filter({ hasText: 'Gremio Judiciales' })).toContainText('345.000,00');
+  await expect(page.getByTestId('monthly-income').locator('.kpi-amount')).toContainText('0,00');
+  await expect(page.getByTestId('monthly-income')).toContainText('Saldos iniciales del mes$ 2.143.000,00');
+  await expect(page.getByTestId('account-income').filter({ hasText: 'Sueldo' })).toContainText('0,00');
+  await expect(page.getByTestId('account-income').filter({ hasText: 'Gremio Judiciales' })).toContainText('0,00');
   await expect(page.getByTestId('monthly-expense')).toContainText('45.000,00');
   await expect(page.getByTestId('available-balance')).toContainText('2.098.000,00');
   await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(page.getByTestId('monthly-income')).not.toContainText('Saldos iniciales del mes');
   await expect(page.getByTestId('monthly-income').locator('.kpi-amount')).toContainText('0,00');
   await expect(page.getByTestId('available-balance')).toContainText('2.098.000,00');
 });

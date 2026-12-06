@@ -21,6 +21,8 @@ class FinancialTransaction(models.Model):
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     currency = models.CharField(max_length=3, default="ARS")
     effective_date = models.DateField()
+    recurring_income_month = models.DateField(null=True, blank=True)
+    recurring_income_final = models.BooleanField(default=False)
     description = models.CharField(max_length=500, blank=True)
     account = models.ForeignKey(
         "wallets.FinancialAccount", on_delete=models.PROTECT, related_name="operations"
@@ -55,6 +57,17 @@ class FinancialTransaction(models.Model):
                 condition=models.Q(amount__gt=0), name="operation_positive_amount"
             ),
             models.CheckConstraint(condition=models.Q(currency="ARS"), name="operation_ars_only"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(recurring_income_month__isnull=True, recurring_income_final=False)
+                    | models.Q(
+                        type="income",
+                        recurring_income_month__isnull=False,
+                        recurring_income_month__day=1,
+                    )
+                ),
+                name="operation_valid_income_reconciliation",
+            ),
             models.CheckConstraint(
                 condition=models.Q(status__in=["posted", "voided"]), name="operation_valid_status"
             ),

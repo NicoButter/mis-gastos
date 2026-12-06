@@ -58,8 +58,19 @@ class OperationInput(StrictSerializer):
     destination_id = serializers.UUIDField(required=False, allow_null=True)
     category_id = serializers.UUIDField(required=False, allow_null=True)
     effective_date = serializers.DateField(default=timezone.localdate)
+    recurring_income_month = serializers.RegexField(
+        r"\A[0-9]{4}-[0-9]{2}\Z", required=False, allow_null=True
+    )
+    recurring_income_final = serializers.BooleanField(required=False)
     description = serializers.CharField(max_length=500, allow_blank=True, default="")
     expected_revision = serializers.IntegerField(min_value=1, required=False)
+
+    def validate_recurring_income_month(self, value):
+        if value is None:
+            return None
+        if value > "9999-11":
+            raise serializers.ValidationError("Elegí un mes hasta 9999-11.")
+        return serializers.DateField().run_validation(value + "-01")
 
 
 class VoidInput(StrictSerializer):
@@ -138,6 +149,7 @@ class CategoryOutput(serializers.ModelSerializer):
 
 
 class OperationOutput(serializers.ModelSerializer):
+    recurring_income_month = serializers.SerializerMethodField()
     account_id = serializers.UUIDField(read_only=True)
     destination_id = serializers.UUIDField(read_only=True, allow_null=True)
     category_id = serializers.UUIDField(read_only=True, allow_null=True)
@@ -148,6 +160,9 @@ class OperationOutput(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True, default=None)
     creator_name = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
+
+    def get_recurring_income_month(self, obj) -> str | None:
+        return obj.recurring_income_month.isoformat()[:7] if obj.recurring_income_month else None
 
     def get_creator_name(self, obj) -> str:
         return obj.creator.get_full_name() or obj.creator.email
@@ -170,6 +185,8 @@ class OperationOutput(serializers.ModelSerializer):
             "amount",
             "currency",
             "effective_date",
+            "recurring_income_month",
+            "recurring_income_final",
             "description",
             "account_id",
             "destination_id",
@@ -220,6 +237,7 @@ class SummaryOutput(serializers.Serializer):
     balance = serializers.DecimalField(max_digits=24, decimal_places=2)
     income = serializers.DecimalField(max_digits=24, decimal_places=2)
     pending_recurring_income = serializers.DecimalField(max_digits=24, decimal_places=2)
+    projected_income = serializers.DecimalField(max_digits=24, decimal_places=2)
     expense = serializers.DecimalField(max_digits=24, decimal_places=2)
     net = serializers.DecimalField(max_digits=24, decimal_places=2)
     count = serializers.IntegerField()

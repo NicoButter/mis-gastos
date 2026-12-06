@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import Count, DecimalField, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.text import slugify
@@ -69,11 +69,19 @@ def accounts(household_id, period=None):
             entries__transaction__effective_date__gte=start,
             entries__transaction__effective_date__lt=end,
         )
+        reconciled = current & Q(
+            entries__transaction__type="income",
+            entries__transaction__recurring_income_month=start,
+        )
         annotations.update(
             month=Value(raw),
             monthly_inflow=total(monthly & Q(entries__amount__gt=0)),
             monthly_outflow=total(monthly & Q(entries__amount__lt=0), -1),
             monthly_income=total(monthly & Q(entries__transaction__type="income")),
+            recurring_income_received=total(reconciled),
+            recurring_income_settled=Count(
+                "entries", filter=reconciled & Q(entries__transaction__recurring_income_final=True)
+            ),
             recurring_income_amount=Subquery(
                 AccountIncomeRate.objects.filter(
                     account_id=OuterRef("pk"), effective_month__lte=start
@@ -148,10 +156,32 @@ def scoped(model, membership, pk):
         raise NotFound("Recurso no encontrado.") from exc
 
 
-def validate_operation(membership, data):
+def validate_operation(membership, data, previous=None):
     account = scoped(FinancialAccount, membership, data["account_id"])
     if not account.is_active:
         raise ValidationError({"account_id": "La cuenta está archivada."})
+    income_month = data.get("recurring_income_month")
+    income_final = data.get("recurring_income_final", False)
+    if income_final and not income_month:
+        raise ValidationError({"recurring_income_month": "Elegí el mes del ingreso previsto."})
+    if income_month:
+        if data["type"] != "income":
+            raise ValidationError({"recurring_income_month": "Solo se pueden conciliar ingresos."})
+        same_forecast = (
+            previous
+            and previous.account_id == account.pk
+            and previous.recurring_income_month == income_month
+        )
+        if not same_forecast:
+            rate = (
+                AccountIncomeRate.objects.filter(account=account, effective_month__lte=income_month)
+                .order_by("-effective_month")
+                .first()
+            )
+            if not rate or not rate.amount:
+                raise ValidationError(
+                    {"recurring_income_month": "No hay una previsión recurrente para ese mes."}
+                )
     destination = category = None
     if data["type"] == "transfer":
         if data.get("category_id") or not data.get("destination_id"):
@@ -180,6 +210,8 @@ def validate_operation(membership, data):
         "destination": destination,
         "category": category,
         "currency": account.currency,
+        "recurring_income_month": income_month,
+        "recurring_income_final": income_final,
     }
 
 
@@ -337,11 +369,17 @@ def write(user, household_id, key, action, data, pk=None):
                     "category_id": obj.category_id,
                     "effective_date": obj.effective_date,
                     "description": obj.description,
+                    "recurring_income_month": obj.recurring_income_month,
+                    "recurring_income_final": (
+                        obj.recurring_income_final
+                        and data.get("recurring_income_month", obj.recurring_income_month)
+                        is not None
+                    ),
                     **data,
                 }
                 if merged["type"] != obj.type:
                     raise ValidationError("El tipo de operación es inmutable.")
-                for field, value in validate_operation(membership, merged).items():
+                for field, value in validate_operation(membership, merged, obj).items():
                     setattr(obj, field, value)
                 for field in ["amount", "effective_date", "description"]:
                     setattr(obj, field, merged[field])

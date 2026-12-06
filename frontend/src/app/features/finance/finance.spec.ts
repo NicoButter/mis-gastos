@@ -156,25 +156,27 @@ describe('financial screens', () => {
     expect(element.textContent).toContain('Saldo actual');
   });
 
-  it('includes monthly opening balances in dashboard income without counting transfers or current balances', async () => {
-    finance.read.mockResolvedValue({ ...emptySummary, income: '150.25', accounts: [
-      { ...account, name: 'Sueldo', monthly_income: '100.10', monthly_opening: '1798000.00', monthly_transfer_in: '300.00', balance: '1755000.00' },
+  it('shows actual, pending and projected income separately from opening balances', async () => {
+    finance.read.mockResolvedValue({ ...emptySummary, income: '150.25', pending_recurring_income: '50.00', projected_income: '200.25', accounts: [
+      { ...account, name: 'Sueldo', monthly_income: '100.10', pending_recurring_income: '50.00', monthly_opening: '1798000.00', monthly_transfer_in: '300.00', balance: '1755000.00' },
       { ...account, id: 'account-b', name: 'Gremio Judiciales', monthly_income: '50.15', monthly_opening: '345000.00', balance: '345000.00' },
     ] });
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
-    expect(element.querySelector('[data-testid="monthly-income"] .kpi-amount')?.textContent).toContain('2.143.150,25');
+    expect(element.querySelector('[data-testid="monthly-income"] .kpi-amount')?.textContent).toContain('200,25');
     const rows = element.querySelectorAll('[data-testid="account-income"]');
-    expect(rows[0].textContent).toContain('1.798.100,10');
-    expect(rows[1].textContent).toContain('345.050,15');
-    expect(element.textContent).toContain('Incluye los saldos iniciales registrados este mes.');
+    expect(rows[0].textContent).toContain('150,10');
+    expect(rows[1].textContent).toContain('50,15');
+    expect(element.textContent).toContain('Ingresos reales$ 150,25');
+    expect(element.textContent).toContain('Ingresos previstos pendientes$ 50,00');
+    expect(element.textContent).toContain('Saldos iniciales del mes$ 2.143.000,00');
     finance.read.mockResolvedValue({ ...emptySummary, month: '2026-11', accounts: [
       { ...account, name: 'Sueldo', monthly_income: '0.00', monthly_opening: '0.00', balance: '1755000.00' },
     ] });
     fixture.componentInstance.changePeriod('2026-11'); await fixture.whenStable(); fixture.detectChanges();
     expect(element.querySelector('[data-testid="monthly-income"] .kpi-amount')?.textContent).toContain('0,00');
-    expect(element.textContent).not.toContain('Incluye los saldos iniciales');
-    expect(fixture.componentInstance.accountIncome({ ...account, monthly_income: '0.01', monthly_opening: '9999999999999999.99' })).toContain('10.000.000.000.000.000,00');
+    expect(element.textContent).not.toContain('Saldos iniciales del mes');
+    expect(fixture.componentInstance.accountIncome({ ...account, monthly_income: '0.01', pending_recurring_income: '9999999999999999.99' })).toContain('10.000.000.000.000.000,00');
   });
 
   it('changes dashboard period and ignores an older response while preserving the current balance', async () => {
