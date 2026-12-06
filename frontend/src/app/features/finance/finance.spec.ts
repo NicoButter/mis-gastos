@@ -214,6 +214,21 @@ describe('financial screens', () => {
     expect(rows[1].textContent).toContain('100,00');
   });
 
+  it('restores the accreditation action when the server reports a new month', async () => {
+    const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.currentIncome.set({ month: '2026-12', date: '2026-12-31', accounts: [
+      { ...account, recurring_income_amount: '100.00', pending_recurring_income: '0.00' },
+    ] });
+    expect(component.pendingAccounts()).toHaveLength(0);
+    finance.read.mockResolvedValue({ month: '2027-01', date: '2027-01-01', accounts: [
+      { ...account, recurring_income_amount: '100.00', pending_recurring_income: '100.00' },
+    ] });
+    await component['refreshIncomeMonth']('home-a');
+    expect(component.pendingAccounts()).toHaveLength(1);
+    expect(component.currentIncome()?.month).toBe('2027-01');
+  });
+
   it('changes dashboard period and ignores an older response while preserving the current balance', async () => {
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable();
     let finish!: (value: Summary) => void;

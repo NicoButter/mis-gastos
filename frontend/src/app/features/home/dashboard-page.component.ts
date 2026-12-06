@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, NgZone, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
@@ -9,7 +9,19 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
 @Component({
   imports: [PeriodSelectorComponent, RouterLink, FormsModule],
   template: `
-    <header class="flex flex-wrap justify-between gap-4"><div><p class="text-sm font-semibold text-brand-700">{{ auth.activeHousehold()?.name || 'Seleccioná un hogar' }}</p><h1 class="text-3xl font-black mt-1">Panel financiero</h1></div><a routerLink="/app/quick" class="btn-primary">+ Gasto rápido</a></header>
+    <header class="flex flex-wrap justify-between gap-4"><div><p class="text-sm font-semibold text-brand-700">{{ auth.activeHousehold()?.name || 'Seleccioná un hogar' }}</p><h1 class="text-3xl font-black mt-1">Panel financiero</h1></div><div class="flex flex-wrap gap-3">@if (pendingAccounts().length) { <button class="btn-primary" (click)="openIncome()">Acreditación</button> }<a routerLink="/app/quick" class="btn-primary">+ Gasto rápido</a></div></header>
+    @if (incomeForm()) {
+      @if (currentIncome(); as current) {
+        <section class="finance-card mt-4 max-w-md" aria-label="Acreditación">
+          <div class="grid gap-3">
+            <label>Cuenta<select class="form-input" [(ngModel)]="selectedIncome"><option value="">Seleccioná una cuenta</option>@for (account of pendingAccounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label>
+            @if (selectedAccount(); as account) { <p>Importe pendiente · <strong>{{ money(account.pending_recurring_income ?? '0', account.currency) }}</strong></p><p class="text-sm text-slate-500">Fecha de cobro · {{ current.date }}</p> }
+            @if (incomeError()) { <p class="notice-error" role="alert">{{ incomeError() }}</p> }
+            <div class="flex flex-wrap gap-3"><button class="btn-primary" [disabled]="!selectedAccount() || incomeBusy()" (click)="confirmIncome()">{{ incomeBusy() ? 'Guardando…' : 'Confirmar cobro' }}</button><button [disabled]="incomeBusy()" (click)="incomeForm.set(false)">Cancelar</button></div>
+          </div>
+        </section>
+      }
+    }
     <div class="mt-6"><gst-period-selector [month]="month" (monthChange)="changePeriod($event)" /></div>
     @if (error()) { <p class="notice-error" role="alert">{{ error() }}</p><button class="underline" (click)="load()">Reintentar</button> }
     @if (loading()) { <p class="mt-6" role="status">Cargando resumen…</p> }
@@ -69,16 +81,7 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
               }
             </ul>
             <p class="mt-2 text-sm text-slate-500">{{ recurringAccounts().length - pendingAccounts().length }} de {{ recurringAccounts().length }} ingresos confirmados</p>
-            @if (pendingAccounts().length) { <button class="btn-primary mt-4" (click)="openIncome()">Avisar que cobré</button> }
-            @else { <p class="mt-2 text-sm text-brand-700">Cobros completados</p> }
-            @if (incomeForm()) {
-              <div class="mt-4 grid gap-3 max-w-md">
-                <label>Cuenta<select class="form-input" [(ngModel)]="selectedIncome"><option value="">Seleccioná una cuenta</option>@for (account of pendingAccounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label>
-                @if (selectedAccount(); as account) { <p>Importe pendiente · <strong>{{ money(account.pending_recurring_income ?? '0', account.currency) }}</strong></p><p class="text-sm text-slate-500">Fecha de cobro · {{ current.date }}</p> }
-                @if (incomeError()) { <p class="notice-error" role="alert">{{ incomeError() }}</p> }
-                <div class="flex flex-wrap gap-3"><button class="btn-primary" [disabled]="!selectedAccount() || incomeBusy()" (click)="confirmIncome()">{{ incomeBusy() ? 'Guardando…' : 'Confirmar cobro' }}</button><button [disabled]="incomeBusy()" (click)="incomeForm.set(false)">Cancelar</button></div>
-              </div>
-            }
+            @if (!pendingAccounts().length) { <p class="mt-2 text-sm text-brand-700">Cobros completados</p> }
           </section>
         }
       }
@@ -103,12 +106,31 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
 })
 export class DashboardPageComponent {
   readonly auth = inject(AuthService); private readonly finance = inject(FinanceService); readonly summary = signal<Summary | null>(null); readonly loading = signal(false); readonly error = signal(''); readonly money = money;
+  private readonly zone = inject(NgZone);
   readonly expenses = signal<Operation[]>([]); readonly showExpenses = signal(false); readonly showIntervals = signal(false);
   readonly currentIncome = signal<{ month: string; date: string; accounts: FinancialAccount[] } | null>(null);
   readonly incomeForm = signal(false); readonly incomeBusy = signal(false); readonly incomeError = signal('');
   selectedIncome = ''; private incomeKey = ''; private incomeFingerprint = '';
   month = localDate().slice(0, 7); private version = 0;
-  constructor() { effect(() => { const household = this.auth.activeHousehold()?.id; this.finance.changed(); ++this.version; this.summary.set(null); this.currentIncome.set(null); this.incomeForm.set(false); this.error.set(''); if (household) void this.load(); }); }
+  constructor() {
+    effect(() => { const household = this.auth.activeHousehold()?.id; this.finance.changed(); ++this.version; this.summary.set(null); this.currentIncome.set(null); this.incomeForm.set(false); this.error.set(''); if (household) void this.load(); });
+    effect(onCleanup => {
+      const household = this.auth.activeHousehold()?.id;
+      if (!household) return;
+      const timer = this.zone.runOutsideAngular(() => setInterval(() => void this.refreshIncomeMonth(household), 60_000));
+      onCleanup(() => clearInterval(timer));
+    });
+  }
+  private async refreshIncomeMonth(household: string): Promise<void> {
+    try {
+      const current = await this.finance.read<{ month: string; date: string; accounts: FinancialAccount[] }>('dashboard/current-income/');
+      if (household === this.auth.activeHousehold()?.id && this.currentIncome() && current.month !== this.currentIncome()?.month) {
+        this.currentIncome.set(current);
+        this.incomeForm.set(false);
+        this.incomeFingerprint = '';
+      }
+    } catch { /* The next refresh or dashboard load will retry. */ }
+  }
   recurringAccounts(): FinancialAccount[] { return (this.currentIncome()?.accounts ?? []).filter(account => cents(account.recurring_income_amount ?? '0') > 0n); }
   isPending(account: FinancialAccount): boolean { return cents(account.pending_recurring_income ?? '0') > 0n; }
   pendingAccounts(): FinancialAccount[] { return this.recurringAccounts().filter(account => this.isPending(account)); }

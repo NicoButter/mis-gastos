@@ -17,16 +17,17 @@ test('avisa cobros recurrentes desde el panel', async ({ page }) => {
   const status = page.getByRole('region', { name: 'Cobros de este mes' });
   await expect(status).toContainText('0 de 2 ingresos confirmados');
   for (const [name, amount] of [['Cámara', '1.000,00'], ['Gremio', '500,00']]) {
-    await status.getByRole('button', { name: 'Avisar que cobré' }).click();
-    await status.getByLabel('Cuenta').selectOption({ label: name });
-    await expect(status).toContainText(amount);
-    await expect(status).toContainText(current.date);
-    await status.getByRole('button', { name: 'Confirmar cobro' }).click();
+    await page.getByRole('button', { name: 'Acreditación' }).click();
+    const form = page.getByRole('region', { name: 'Acreditación' });
+    await form.getByLabel('Cuenta').selectOption({ label: name });
+    await expect(form).toContainText(amount);
+    await expect(form).toContainText(current.date);
+    await form.getByRole('button', { name: 'Confirmar cobro' }).click();
     await expect(status).toContainText(name + ' · Cobrado');
   }
   await expect(status).toContainText('2 de 2 ingresos confirmados');
   await expect(status).toContainText('Cobros completados');
-  await expect(status.getByRole('button', { name: 'Avisar que cobré' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Acreditación' })).toHaveCount(0);
   await expect(page.getByTestId('available-balance')).toContainText('1.500,00');
   await expect(page.getByTestId('monthly-income')).toContainText('1.500,00');
   const activity = page.getByRole('region', { name: 'Actividad entre cobros' });
