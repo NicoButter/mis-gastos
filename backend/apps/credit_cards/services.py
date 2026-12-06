@@ -2,7 +2,7 @@ from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import DecimalField, F, Prefetch, Sum, Value
+from django.db.models import Case, DecimalField, F, Prefetch, Q, Sum, Value, When
 from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 
@@ -37,14 +37,30 @@ def schedule(amount, count, purchase_date, closing_day, due_day):
     return result
 
 
-def installments(household_id):
+def installments(household_id, as_of=None):
     zero = Value(Decimal("0"), output_field=DecimalField(max_digits=24, decimal_places=2))
+    direct_payment = F("payment__amount")
+    partial_payment_filter = None
+    if as_of is not None:
+        direct_payment = Case(
+            When(
+                payment__effective_date__lte=as_of,
+                payment__status="posted",
+                then=F("payment__amount"),
+            ),
+            default=zero,
+            output_field=DecimalField(max_digits=24, decimal_places=2),
+        )
+        partial_payment_filter = Q(
+            payments__transaction__effective_date__lte=as_of,
+            payments__transaction__status="posted",
+        )
     return (
         CardInstallment.objects.filter(household_id=household_id)
         .select_related("purchase__card", "payment__account")
         .annotate(
-            paid_amount=Coalesce(F("payment__amount"), zero)
-            + Coalesce(Sum("payments__transaction__amount"), zero)
+            paid_amount=Coalesce(direct_payment, zero)
+            + Coalesce(Sum("payments__transaction__amount", filter=partial_payment_filter), zero)
         )
         .annotate(pending_amount=F("amount") - F("paid_amount"))
         .order_by("due_date", "purchase_id", "number")

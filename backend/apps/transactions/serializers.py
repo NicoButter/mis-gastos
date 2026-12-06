@@ -247,6 +247,19 @@ class FinancialIntervalOutput(serializers.Serializer):
     closing = serializers.DecimalField(max_digits=24, decimal_places=2)
 
 
+class MonthlyInstallmentOutput(serializers.Serializer):
+    id = serializers.UUIDField()
+    description = serializers.CharField()
+    number = serializers.IntegerField()
+    installments_count = serializers.IntegerField()
+    due_date = serializers.DateField()
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2)
+    paid_amount = serializers.DecimalField(max_digits=24, decimal_places=2)
+    pending_amount = serializers.DecimalField(max_digits=24, decimal_places=2)
+    status = serializers.CharField()
+    is_overdue = serializers.BooleanField()
+
+
 class SummaryOutput(serializers.Serializer):
     installment_purchases = InstallmentPurchaseSummaryOutput(many=True)
     available_balances = AvailableBalanceOutput(many=True)
@@ -254,6 +267,11 @@ class SummaryOutput(serializers.Serializer):
     month = serializers.CharField()
     balance = serializers.DecimalField(max_digits=24, decimal_places=2)
     general_available = serializers.DecimalField(max_digits=24, decimal_places=2)
+    funds_as_of = serializers.DateField()
+    pending_current_month = serializers.DecimalField(max_digits=24, decimal_places=2)
+    pending_overdue = serializers.DecimalField(max_digits=24, decimal_places=2)
+    spendable = serializers.DecimalField(max_digits=24, decimal_places=2)
+    selected_month_installments = MonthlyInstallmentOutput(many=True)
     financial_intervals = FinancialIntervalOutput(many=True)
     income = serializers.DecimalField(max_digits=24, decimal_places=2)
     pending_recurring_income = serializers.DecimalField(max_digits=24, decimal_places=2)

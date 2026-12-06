@@ -116,6 +116,112 @@ def test_financed_calendar_partial_payments_and_no_duplicate_expense(context):
     assert accounts(home.pk).get(pk=source).balance == Decimal("100.00")
 
 
+def test_spendable_reserves_current_and_overdue_installments_as_of_today(context):
+    client, user, home, _ = context
+    source = account(client, opening="200.00")
+    purchase = financed(client, home, first_due_date="2026-09-30")
+    assert purchase.status_code == 201, purchase.data
+    september, october, november = purchase.data["installments"]
+
+    def summary(month):
+        response = client.get("/api/v1/dashboard/summary/", {"month": month})
+        assert response.status_code == 200, response.data
+        return response.data
+
+    before = summary("2026-10")
+    assert before["funds_as_of"] == "2026-10-10"
+    assert before["general_available"] == "200.00"
+    assert before["pending_overdue"] == "33.34"
+    assert before["pending_current_month"] == "33.33"
+    assert before["spendable"] == "133.33"
+    assert before["expense"] == "33.33"
+    assert before["selected_month_installments"][0]["description"] == "Bicicleta"
+    assert before["selected_month_installments"][0]["number"] == 2
+    assert before["selected_month_installments"][0]["status"] == "pending"
+
+    paid = post(
+        client,
+        f"card-installments/{september['id']}/pay",
+        {
+            "account_id": source,
+            "amount": "10",
+            "effective_date": "2026-10-09",
+        },
+    )
+    assert paid.status_code == 200, paid.data
+    after = summary("2026-10")
+    assert (after["general_available"], after["pending_overdue"], after["spendable"]) == (
+        "190.00",
+        "23.34",
+        "133.33",
+    )
+    future_payment = post(
+        client,
+        f"card-installments/{october['id']}/pay",
+        {
+            "account_id": source,
+            "amount": "5",
+            "effective_date": "2026-10-15",
+        },
+    )
+    assert future_payment.status_code == 200, future_payment.data
+    assert summary("2026-10")["spendable"] == "133.33"
+    assert summary("2026-10")["selected_month_installments"][0]["status"] == "pending"
+    historical = summary("2026-09")
+    assert historical["selected_month_installments"][0]["status"] == "partial"
+    assert historical["selected_month_installments"][0]["is_overdue"] is True
+    assert historical["pending_current_month"] == "33.33"
+    assert historical["spendable"] == "133.33"
+    assert summary("2026-11")["selected_month_installments"][0]["id"] == november["id"]
+
+    with patch("apps.recurring.services.timezone.localdate", return_value=date(2026, 11, 1)):
+        next_month = summary("2026-11")
+        assert next_month["funds_as_of"] == "2026-11-01"
+        assert next_month["general_available"] == "185.00"
+        assert next_month["pending_overdue"] == "51.67"
+        assert next_month["pending_current_month"] == "33.33"
+        assert next_month["spendable"] == "100.00"
+        assert next_month["selected_month_installments"][0]["status"] == "pending"
+    configured = patch_api(
+        client,
+        f"accounts/{source}",
+        {
+            "recurring_income_month": "2026-10",
+            "recurring_income_amount": "100",
+        },
+    )
+    assert configured.status_code == 200, configured.data
+    confirmed = post(
+        client,
+        "dashboard/current-income",
+        {
+            "account_id": source,
+            "month": "2026-10",
+        },
+    )
+    assert confirmed.status_code == 201, confirmed.data
+    after_income = summary("2026-10")
+    assert after_income["general_available"] == "290.00"
+    assert after_income["spendable"] == "233.33"
+    prepaid = post(
+        client,
+        f"card-installments/{november['id']}/pay",
+        {"account_id": source, "amount": "10", "effective_date": "2026-10-10"},
+    )
+    assert prepaid.status_code == 200, prepaid.data
+    current = summary("2026-10")
+    assert current["general_available"] == "280.00"
+    assert current["spendable"] == "223.33"
+    assert summary("2026-11")["selected_month_installments"][0]["status"] == "partial"
+    other = Household.objects.create(name="Otro hogar")
+    HouseholdMembership.objects.create(user=user, household=other, role="owner")
+    session = client.session
+    session["active_household_id"] = str(other.pk)
+    session.save()
+    assert summary("2026-10")["selected_month_installments"] == []
+    assert summary("2026-10")["spendable"] == "0.00"
+
+
 def test_recurrence_only_records_expense_on_confirmation_and_changes_one_occurrence(context):
     client, _, home, _ = context
     source = account(client, opening="100.00")

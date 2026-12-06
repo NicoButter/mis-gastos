@@ -311,6 +311,43 @@ class SummaryView(TenantMixin, APIView):
         )
         expense += monthly_cards.aggregate(total=Sum("amount"))["total"] or Decimal("0")
         pending = card_rows.filter(pending_amount__gt=0)
+        today = timezone.localdate()
+        _, current_start, current_end = services.monthly_period(today.strftime("%Y-%m"))
+        current_installments = (
+            installments(self.membership.household_id, as_of=today)
+            .filter(due_date__lt=current_end)
+            .prefetch_related(None)
+        )
+        reserved_month = reserved_overdue = Decimal("0")
+        for installment in current_installments:
+            if installment.due_date < current_start:
+                reserved_overdue += installment.pending_amount
+            else:
+                reserved_month += installment.pending_amount
+        selected_installments = (
+            installments(self.membership.household_id, as_of=today)
+            .filter(due_date__gte=start, due_date__lt=end)
+            .prefetch_related(None)
+        )
+        installment_details = [
+            {
+                "id": row.pk,
+                "description": row.purchase.description,
+                "number": row.number,
+                "installments_count": row.purchase.installments_count,
+                "due_date": row.due_date,
+                "amount": row.amount,
+                "paid_amount": row.paid_amount,
+                "pending_amount": row.pending_amount,
+                "is_overdue": row.due_date < today and row.pending_amount > 0,
+                "status": (
+                    "paid"
+                    if row.pending_amount == 0
+                    else "partial" if row.paid_amount else "pending"
+                ),
+            }
+            for row in selected_installments
+        ]
         purchase_summaries = []
         for purchase in purchases(self.membership.household_id).filter(installments_count__gt=1):
             rows = list(purchase.installments.all())
@@ -330,6 +367,7 @@ class SummaryView(TenantMixin, APIView):
                 }
             )
         account_list = list(services.accounts(self.membership.household_id, period))
+        funds = services.general_available(self.membership.household_id, today)
         pending_income = sum(
             (account.pending_recurring_income for account in account_list), Decimal("0")
         )
@@ -384,9 +422,12 @@ class SummaryView(TenantMixin, APIView):
                     "currency": "ARS",
                     "month": raw,
                     "balance": sum((item.balance for item in account_list), Decimal("0")),
-                    "general_available": services.general_available(
-                        self.membership.household_id, timezone.localdate()
-                    ),
+                    "general_available": funds,
+                    "funds_as_of": today,
+                    "pending_current_month": reserved_month,
+                    "pending_overdue": reserved_overdue,
+                    "spendable": funds - reserved_month - reserved_overdue,
+                    "selected_month_installments": installment_details,
                     "financial_intervals": services.financial_intervals(
                         self.membership.household_id, start, end, timezone.localdate()
                     ),
