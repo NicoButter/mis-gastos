@@ -58,7 +58,7 @@ describe('financial screens', () => {
     expect(component.success()).toContain('Podés registrar otro'); expect(component.draft.amount).toBe('');
   });
 
-  it('quick mode defaults to the most used active account and saves a different selected account', async () => {
+  it('quick mode defaults to no account, accepts an optional account and resets', async () => {
     const options = [{ id: 'expense-a', name: 'Alimentos', type: 'expense', is_active: true }, { id: 'income-a', name: 'Sueldo', type: 'income', is_active: true }];
     finance.all.mockImplementation(async (resource: string) => resource === 'accounts' ? [
       { ...account, usage_count: 2 },
@@ -69,7 +69,7 @@ describe('financial screens', () => {
     fixture.componentRef.setInput('quick', true);
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const component = fixture.componentInstance;
-    expect(component.draft.account_id).toBe('account-b');
+    expect(component.draft.account_id).toBe('');
     const category = fixture.nativeElement.querySelector('select[name="category"]') as HTMLSelectElement;
     expect(Array.from(category.options, option => option.text)).toEqual(['Elegí una categoría', 'Alimentos']);
     expect(fixture.nativeElement.querySelector('details').open).toBe(false);
@@ -80,9 +80,31 @@ describe('financial screens', () => {
     await fixture.whenStable();
     await component.save();
     expect(finance.write).toHaveBeenCalledWith('transactions/', expect.objectContaining({ amount: '12.50', account_id: account.id, category_id: 'expense-a', effective_date: component.today() }), expect.any(String), false);
-    expect(component.draft.account_id).toBe(account.id);
-    expect(component.draft.category_id).toBe('expense-a');
+    expect(component.draft.account_id).toBe('');
+    expect(component.draft.category_id).toBe('');
     expect(component.draft.amount).toBe('');
+  });
+
+  it('saves a quick expense without accounts and allows later account corrections', async () => {
+    finance.all.mockImplementation(async (resource: string) => resource === 'accounts' ? [] : [{ id: 'expense-a', name: 'Alimentos', type: 'expense', is_active: true }]);
+    const fixture = TestBed.createComponent(OperationFormComponent);
+    fixture.componentRef.setInput('quick', true); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const component = fixture.componentInstance;
+    expect(fixture.nativeElement.textContent).not.toContain('Necesitás una cuenta activa');
+    component.draft.amount = '20'; component.draft.category_id = 'expense-a';
+    await component.save();
+    expect(finance.write).toHaveBeenCalledWith('transactions/', expect.objectContaining({ account_id: null, amount: '20', effective_date: component.today() }), expect.any(String), false);
+    expect(component.draft.account_id).toBe('');
+    expect(component.draft.category_id).toBe('');
+    finance.all.mockImplementation(async (resource: string) => resource === 'accounts' ? [account] : [{ id: 'expense-a', name: 'Alimentos', type: 'expense', is_active: true }]);
+    fixture.componentRef.setInput('quick', false);
+    fixture.componentRef.setInput('operation', { ...operation, account_id: null, account_name: null });
+    fixture.detectChanges(); await fixture.whenStable();
+    expect(component.draft.account_id).toBe('');
+    component.draft.account_id = account.id; await component.save();
+    expect(finance.write).toHaveBeenLastCalledWith('transactions/operation-a/', expect.objectContaining({ account_id: account.id, expected_revision: 1 }), expect.any(String), true);
+    component.draft.account_id = ''; await component.save();
+    expect(finance.write).toHaveBeenLastCalledWith('transactions/operation-a/', expect.objectContaining({ account_id: null, expected_revision: 1 }), expect.any(String), true);
   });
 
   it('displays an empty dashboard with actual zeros and refreshes after writes', async () => {

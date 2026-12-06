@@ -64,6 +64,67 @@ def payload(home, source, kind="expense", amount="10.25", **extra):
     return {**data, **extra}
 
 
+def test_expense_without_account_can_be_assigned_corrected_and_voided(context):
+    client, user, home, _ = context
+    source = account(client, opening="100")
+    data = payload(home, None, amount="25.00")
+    data.pop("account_id")
+    key = uuid4()
+    created = post(client, "transactions", data, key)
+    assert created.status_code == 201, created.data
+    expense_id = created.data["id"]
+    assert created.data["account_id"] is None
+    assert created.data["account_name"] is None
+    assert post(client, "transactions", data, key).data["id"] == expense_id
+    assert not LedgerEntry.objects.filter(transaction_id=expense_id).exists()
+    summary = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+    assert summary["expense"] == "25.00"
+    assert summary["net"] == "-25.00"
+    assert Decimal(summary["distribution"][0]["amount"]) == Decimal("25")
+    assert summary["available_balances"][0]["amount"] == "100.00"
+    assert summary["count"] == 1
+
+    patch_key = str(uuid4())
+    patch_data = {"account_id": source, "expected_revision": 1}
+    url = f"/api/v1/transactions/{expense_id}/"
+    result = client.patch(url, patch_data, format="json", HTTP_IDEMPOTENCY_KEY=patch_key)
+    assert result.status_code == 200, result.data
+    assert (
+        client.patch(url, patch_data, format="json", HTTP_IDEMPOTENCY_KEY=patch_key).status_code
+        == 200
+    )
+    assert LedgerEntry.objects.filter(transaction_id=expense_id).count() == 1
+    summary = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+    assert summary["expense"] == "25.00" and summary["count"] == 1
+    assert summary["available_balances"][0]["amount"] == "75.00"
+
+    changed = client.patch(
+        url,
+        {"amount": "30.00", "account_id": None, "expected_revision": 2},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+    )
+    assert changed.status_code == 200, changed.data
+    assert client.get("/api/v1/dashboard/summary/?month=2026-10").data["expense"] == "30.00"
+    assert client.get(f"/api/v1/accounts/{source}/").data["balance"] == "100.00"
+    assert (
+        post(client, f"transactions/{expense_id}/void", {"expected_revision": 3}).status_code == 200
+    )
+    assert client.get("/api/v1/dashboard/summary/?month=2026-10").data["expense"] == "0.00"
+
+    assert post(client, "transactions", payload(home, None, "income")).status_code == 400
+    assert (
+        post(
+            client, "transfers", payload(home, None, "transfer", destination_id=source)
+        ).status_code
+        == 400
+    )
+    other = Household.objects.create(name="Otro")
+    HouseholdMembership.objects.create(user=user, household=other, role="owner")
+    other_account = FinancialAccount.objects.create(household=other, name="Otra", kind="bank")
+    assert post(client, "transactions", payload(home, str(other_account.pk))).status_code == 404
+
+
 def test_full_financial_lifecycle_and_monthly_dashboard(context):
     client, _, home, _ = context
     source = account(client)

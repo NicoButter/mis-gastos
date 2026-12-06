@@ -14,7 +14,7 @@ export interface FinancialAccount {
 export interface Category { id: string; name: string; type: string; slug: string; is_active: boolean; color: string; usage_count?: number; }
 export interface Operation {
   id: string; type: string; amount: string; currency: string; effective_date: string; description: string;
-  account_id: string; destination_id: string | null; category_id: string | null; account_name: string;
+  account_id: string | null; destination_id: string | null; category_id: string | null; account_name: string | null;
   destination_name: string | null; category_name: string | null; creator_name: string; status: string;
   revision: number; can_edit: boolean; recurring_income_month?: string | null; recurring_income_final?: boolean;
 }

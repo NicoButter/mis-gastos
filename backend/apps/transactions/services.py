@@ -157,8 +157,11 @@ def scoped(model, membership, pk):
 
 
 def validate_operation(membership, data, previous=None):
-    account = scoped(FinancialAccount, membership, data["account_id"])
-    if not account.is_active:
+    account_id = data.get("account_id")
+    if not account_id and data["type"] != "expense":
+        raise ValidationError({"account_id": "Seleccioná una cuenta."})
+    account = scoped(FinancialAccount, membership, account_id) if account_id else None
+    if account and not account.is_active:
         raise ValidationError({"account_id": "La cuenta está archivada."})
     income_month = data.get("recurring_income_month")
     income_final = data.get("recurring_income_final", False)
@@ -209,13 +212,15 @@ def validate_operation(membership, data, previous=None):
         "account": account,
         "destination": destination,
         "category": category,
-        "currency": account.currency,
+        "currency": account.currency if account else "ARS",
         "recurring_income_month": income_month,
         "recurring_income_final": income_final,
     }
 
 
 def post_entries(obj):
+    if obj.account_id is None:
+        return
     sign = -1 if obj.type in {"expense", "transfer", "card_payment"} else 1
     entries = [
         LedgerEntry(

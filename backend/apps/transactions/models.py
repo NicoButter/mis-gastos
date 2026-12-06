@@ -25,7 +25,11 @@ class FinancialTransaction(models.Model):
     recurring_income_final = models.BooleanField(default=False)
     description = models.CharField(max_length=500, blank=True)
     account = models.ForeignKey(
-        "wallets.FinancialAccount", on_delete=models.PROTECT, related_name="operations"
+        "wallets.FinancialAccount",
+        on_delete=models.PROTECT,
+        related_name="operations",
+        null=True,
+        blank=True,
     )
     destination = models.ForeignKey(
         "wallets.FinancialAccount",
@@ -57,6 +61,10 @@ class FinancialTransaction(models.Model):
                 condition=models.Q(amount__gt=0), name="operation_positive_amount"
             ),
             models.CheckConstraint(condition=models.Q(currency="ARS"), name="operation_ars_only"),
+            models.CheckConstraint(
+                condition=models.Q(type="expense") | models.Q(account__isnull=False),
+                name="operation_account_required_except_expense",
+            ),
             models.CheckConstraint(
                 condition=(
                     models.Q(recurring_income_month__isnull=True, recurring_income_final=False)

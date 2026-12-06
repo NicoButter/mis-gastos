@@ -27,6 +27,51 @@ async function operation(page: Page, type: string, amount: string, description: 
   await expect(page.getByRole('heading', { name: description, exact: true })).toBeVisible();
 }
 
+test('gasto rápido sin cuenta y corrección de la imputación', async ({ page }) => {
+  await isolateHousehold(page, 'Gasto sin cuenta');
+  await page.goto('/app/quick');
+  await expect(page.getByText('Necesitás una cuenta activa.', { exact: false })).toHaveCount(0);
+  await page.getByLabel('Importe · ARS').fill('25');
+  await page.getByLabel('Categoría', { exact: true }).selectOption({ index: 1 });
+  await page.getByText('Cuenta, fecha y nota').click();
+  await expect(page.getByLabel('Cuenta de origen')).toHaveValue('');
+  await page.getByLabel('Descripción opcional').fill('Gasto sin cuenta');
+  await page.getByRole('button', { name: 'Guardar gasto' }).click();
+  await expect(page.getByRole('status')).toContainText('Movimiento guardado');
+  await expect(page.getByLabel('Importe · ARS')).toHaveValue('');
+  await expect(page.getByLabel('Categoría', { exact: true })).toHaveValue('');
+  await page.goto('/app');
+  await expect(page.getByTestId('monthly-expense')).toContainText('25,00');
+  await expect(page.getByTestId('monthly-expense')).toContainText('−$ 25,00');
+  await expect(page.getByTestId('available-balance')).toContainText('0,00');
+  await page.goto('/app/transactions');
+  const expense = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Gasto sin cuenta' }) });
+  await expect(expense).toContainText('Sin asignar');
+  await page.goto('/app/accounts');
+  await createAccount(page, 'Cuenta A', '100');
+  await createAccount(page, 'Cuenta B', '0');
+  await page.goto('/app/transactions');
+  for (const name of ['Cuenta A', 'Cuenta B', 'Sin asignar']) {
+    await expense.getByRole('button', { name: 'Corregir' }).click();
+    await page.getByRole('combobox', { name: 'Cuenta de origen' }).selectOption({ label: name });
+    await page.getByRole('button', { name: 'Guardar corrección' }).click();
+    await expect(expense).toContainText(name);
+  }
+  await page.goto('/app/quick');
+  await page.getByLabel('Importe · ARS').fill('10');
+  await page.getByLabel('Categoría', { exact: true }).selectOption({ index: 1 });
+  await page.getByText('Cuenta, fecha y nota').click();
+  await expect(page.getByLabel('Cuenta de origen')).toHaveValue('');
+  await page.getByLabel('Cuenta de origen').selectOption({ label: 'Cuenta A' });
+  await page.getByRole('button', { name: 'Guardar gasto' }).click();
+  await expect(page.getByRole('status')).toContainText('Movimiento guardado');
+  await expect(page.getByLabel('Cuenta de origen')).toHaveValue('');
+  await page.goto('/app');
+  await expect(page.getByTestId('monthly-expense')).toContainText('35,00');
+  await expect(page.getByTestId('available-balance')).toContainText('90,00');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('sesión real, estados vacíos y ciclo financiero completo', async ({ page }, testInfo) => {
   await isolateHousehold(page, 'E2E independiente');
   await page.route('**/*google*/**', route => route.abort());
@@ -35,7 +80,7 @@ test('sesión real, estados vacíos y ciclo financiero completo', async ({ page 
   await expect(page.getByRole('heading', { name: 'Panel financiero' })).toBeVisible();
   await expect(page.getByText('Todavía no hay cuentas.', { exact: true })).toBeVisible();
   await navigate(page, 'Modo rápido');
-  await expect(page.getByText('Necesitás una cuenta activa.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Necesitás una cuenta activa.', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Guardar gasto' })).toBeDisabled();
   await navigate(page, 'Cuentas');
   await createAccount(page, 'Efectivo E2E', '100,00');
@@ -55,10 +100,10 @@ test('sesión real, estados vacíos y ciclo financiero completo', async ({ page 
   await expense.getByRole('button', { name: 'Historial' }).click();
   await expect(page.getByText('transaction.void', { exact: false })).toBeVisible();
   await navigate(page, 'Panel');
-  await expect(page.locator('article').filter({ hasText: 'Saldo disponible' })).toContainText('150,00');
+  await expect(page.getByTestId('available-balance')).toContainText('150,00');
   await expect(page.getByTestId('monthly-income')).toContainText('50,00');
   await expect(page.getByTestId('monthly-expense')).toContainText('0,00');
-  await expect(page.getByTestId('monthly-net')).toContainText('50,00');
+  await expect(page.getByTestId('monthly-expense')).toContainText('Resultado mensual');
   await navigate(page, 'Cuentas');
   await expect(page.locator('article').filter({ has: page.getByRole('heading', { name: 'Efectivo E2E', exact: true }) })).toContainText('130,00');
   await expect(page.locator('article').filter({ has: page.getByRole('heading', { name: 'Banco E2E', exact: true }) })).toContainText('20,00');
@@ -68,6 +113,7 @@ test('sesión real, estados vacíos y ciclo financiero completo', async ({ page 
   await expect(page.getByRole('button', { name: 'Guardar gasto' })).toBeDisabled();
   await page.getByLabel('Importe · ARS').fill('5,25');
   await page.getByLabel('Categoría', { exact: true }).selectOption({ index: 1 });
+  await page.getByText('Cuenta, fecha y nota').click();
   await page.getByLabel('Cuenta de origen').selectOption({ label: 'Efectivo E2E' });
   await page.getByRole('button', { name: 'Guardar gasto' }).click();
   await expect(page.getByRole('status')).toContainText('Movimiento guardado');
@@ -82,6 +128,8 @@ test('sesión real, estados vacíos y ciclo financiero completo', async ({ page 
     else { await retryReleased; await route.continue(); }
   });
   await page.getByLabel('Importe · ARS').fill('3');
+  await page.getByLabel('Categoría', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Cuenta de origen').selectOption({ label: 'Efectivo E2E' });
   await page.getByRole('button', { name: 'Guardar gasto' }).click();
   await expect(page.getByRole('alert')).toContainText('reintentá');
   await page.getByRole('button', { name: 'Guardar gasto' }).click();

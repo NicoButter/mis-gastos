@@ -33,6 +33,7 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
         <article class="finance-card" data-testid="monthly-expense">
           <h2 class="text-sm font-semibold text-slate-500">Gastos totales del mes</h2>
           <p class="kpi-amount">{{ money(data.expense, data.currency) }}</p>
+          <p class="mt-3 text-sm text-slate-500">Resultado mensual · {{ money(data.net, data.currency) }}</p>
         </article>
         <article class="available-card" data-testid="available-balance">
           <h2 class="text-base font-semibold text-teal-100">Disponible</h2>

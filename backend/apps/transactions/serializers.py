@@ -54,7 +54,7 @@ class CategoryInput(StrictSerializer):
 class OperationInput(StrictSerializer):
     type = serializers.ChoiceField(choices=["income", "expense", "transfer"])
     amount = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal("0.01"))
-    account_id = serializers.UUIDField()
+    account_id = serializers.UUIDField(required=False, allow_null=True)
     destination_id = serializers.UUIDField(required=False, allow_null=True)
     category_id = serializers.UUIDField(required=False, allow_null=True)
     effective_date = serializers.DateField(default=timezone.localdate)
@@ -150,10 +150,10 @@ class CategoryOutput(serializers.ModelSerializer):
 
 class OperationOutput(serializers.ModelSerializer):
     recurring_income_month = serializers.SerializerMethodField()
-    account_id = serializers.UUIDField(read_only=True)
+    account_id = serializers.UUIDField(read_only=True, allow_null=True)
     destination_id = serializers.UUIDField(read_only=True, allow_null=True)
     category_id = serializers.UUIDField(read_only=True, allow_null=True)
-    account_name = serializers.CharField(source="account.name", read_only=True)
+    account_name = serializers.CharField(source="account.name", read_only=True, allow_null=True)
     destination_name = serializers.CharField(
         source="destination.name", read_only=True, default=None
     )
