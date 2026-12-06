@@ -51,3 +51,10 @@ class HouseholdMembership(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id} in {self.household_id}"
+
+
+class HouseholdDeletionEvent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    household_id = models.UUIDField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
