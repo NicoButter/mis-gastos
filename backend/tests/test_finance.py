@@ -242,7 +242,7 @@ def test_archive_preserves_balance_blocks_new_operations_and_no_delete(context):
 def test_categories_are_idempotent_tenant_scoped_and_stable(context):
     client, _, home, _ = context
     seed_categories(home.id)
-    assert Category.objects.filter(household=home).count() == 18
+    assert Category.objects.filter(household=home).count() == 26
     response = post(client, "categories", {"name": "Club", "type": "expense"})
     assert response.status_code == 201
     url = f'/api/v1/categories/{response.data["id"]}/'
