@@ -30,6 +30,17 @@ class AccountInput(StrictSerializer):
     )
     opening_date = serializers.DateField(default=timezone.localdate)
     is_active = serializers.BooleanField(default=True)
+    recurring_income_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=2, min_value=Decimal("0"), required=False
+    )
+    recurring_income_month = serializers.RegexField(r"\A[0-9]{4}-[0-9]{2}\Z", required=False)
+
+    def validate(self, attrs):
+        if ("recurring_income_amount" in attrs) != ("recurring_income_month" in attrs):
+            raise serializers.ValidationError(
+                {"recurring_income_month": "Indicá el importe y el mes de vigencia juntos."}
+            )
+        return attrs
 
 
 class CategoryInput(StrictSerializer):
@@ -66,6 +77,12 @@ class AccountOutput(serializers.ModelSerializer):
     monthly_income = serializers.DecimalField(
         max_digits=24, decimal_places=2, read_only=True, required=False
     )
+    recurring_income_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=2, read_only=True, required=False, allow_null=True
+    )
+    pending_recurring_income = serializers.DecimalField(
+        max_digits=18, decimal_places=2, read_only=True
+    )
     monthly_expense = serializers.DecimalField(
         max_digits=24, decimal_places=2, read_only=True, required=False
     )
@@ -99,6 +116,8 @@ class AccountOutput(serializers.ModelSerializer):
             "monthly_inflow",
             "monthly_outflow",
             "monthly_income",
+            "recurring_income_amount",
+            "pending_recurring_income",
             "monthly_expense",
             "monthly_opening",
             "monthly_transfer_in",
@@ -200,6 +219,7 @@ class SummaryOutput(serializers.Serializer):
     month = serializers.CharField()
     balance = serializers.DecimalField(max_digits=24, decimal_places=2)
     income = serializers.DecimalField(max_digits=24, decimal_places=2)
+    pending_recurring_income = serializers.DecimalField(max_digits=24, decimal_places=2)
     expense = serializers.DecimalField(max_digits=24, decimal_places=2)
     net = serializers.DecimalField(max_digits=24, decimal_places=2)
     count = serializers.IntegerField()

@@ -3,7 +3,14 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth.service';
 
-export interface FinancialAccount { id: string; name: string; kind: string; currency: string; description: string; is_active: boolean; balance: string; usage_count?: number; month?: string; monthly_inflow?: string; monthly_outflow?: string; monthly_income?: string; monthly_expense?: string; monthly_opening?: string; monthly_transfer_in?: string; monthly_transfer_out?: string; monthly_card_payments?: string; }
+export interface FinancialAccount {
+  id: string; name: string; kind: string; currency: string; description: string; is_active: boolean; balance: string;
+  usage_count?: number; month?: string; monthly_inflow?: string; monthly_outflow?: string;
+  monthly_income?: string; monthly_expense?: string; monthly_opening?: string;
+  monthly_transfer_in?: string; monthly_transfer_out?: string; monthly_card_payments?: string;
+  recurring_income_amount?: string | null;
+  pending_recurring_income?: string;
+}
 export interface Category { id: string; name: string; type: string; slug: string; is_active: boolean; color: string; usage_count?: number; }
 export interface Operation { id: string; type: string; amount: string; currency: string; effective_date: string; description: string; account_id: string; destination_id: string | null; category_id: string | null; account_name: string; destination_name: string | null; category_name: string | null; creator_name: string; status: string; revision: number; can_edit: boolean; }
 export interface Page<T> { count: number; next: string | null; previous: string | null; results: T[]; }
@@ -13,7 +20,14 @@ export interface CardPurchase { id: string; card_id: string | null; creditor: st
 export interface RecurringOccurrence { id: string; recurring_id: string; name: string; amount: string; due_date: string; status: string; account_id: string | null; payment_id: string | null; paid_date: string | null; account_name: string | null; }
 export interface RecurringExpense { id: string; name: string; category_id: string; amount: string; start_date: string; due_day: number; account_id: string | null; status: string; can_edit: boolean; occurrences: RecurringOccurrence[]; }
 export interface InstallmentPurchaseSummary { id: string; description: string; card_name: string | null; creditor: string; amount: string; installments_count: number; paid_installments: number; remaining_installments: number; paid_amount: string; pending_amount: string; }
-export interface Summary { installment_purchases?: InstallmentPurchaseSummary[]; upcoming_recurring?: RecurringOccurrence[]; available_balances: { currency: string; amount: string }[]; card_pending?: string; upcoming_installments?: CardInstallment[]; currency: string; month: string; balance: string; income: string; expense: string; net: string; count: number; accounts: FinancialAccount[]; recent: Operation[]; distribution: { name: string; amount: string }[]; }
+export interface Summary {
+  installment_purchases?: InstallmentPurchaseSummary[]; upcoming_recurring?: RecurringOccurrence[];
+  available_balances: { currency: string; amount: string }[]; card_pending?: string;
+  upcoming_installments?: CardInstallment[]; currency: string; month: string; balance: string;
+  income: string; expense: string; net: string; count: number; accounts: FinancialAccount[];
+  recent: Operation[]; distribution: { name: string; amount: string }[];
+  pending_recurring_income?: string;
+}
 export interface History { action: string; actor_name: string; before: Record<string, unknown>; after: Record<string, unknown>; created_at: string; }
 
 export function localDate(): string {

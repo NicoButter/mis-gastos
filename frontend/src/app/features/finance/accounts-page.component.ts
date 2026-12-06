@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { FinanceService, FinancialAccount, financeError, localDate, money, cents } from '../../core/finance.service';
 
-import { PeriodSelectorComponent } from '../../shared/period-selector.component';
+import { PeriodSelectorComponent, validMonth } from '../../shared/period-selector.component';
 
 @Component({
   imports: [FormsModule, RouterLink, PeriodSelectorComponent],
@@ -20,6 +20,12 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
         <article class="finance-card"><div class="flex justify-between gap-2"><h2 class="text-lg font-bold break-words">{{ account.name }}</h2><span class="text-sm">{{ account.is_active ? 'Activa' : 'Archivada' }}</span></div><p class="text-sm text-slate-500">{{ kindLabel(account.kind) }}</p><p class="mt-4 text-sm text-slate-500">Saldo actual</p><p class="mt-1 text-3xl font-black" [class.text-red-600]="account.balance.startsWith('-')">{{ money(account.balance, account.currency) }} <span class="text-sm">{{ account.currency }}</span></p>
           <dl class="account-totals"><div><dt>Entradas del mes</dt><dd>{{ money(account.monthly_inflow ?? '0') }}</dd></div><div><dt>Salidas del mes</dt><dd>{{ money(account.monthly_outflow ?? '0') }}</dd></div><div><dt>Ingresos del mes</dt><dd class="text-brand-700 dark:text-teal-300">{{ money(account.monthly_income ?? '0') }}</dd></div><div><dt>Gastos del mes</dt><dd>{{ money(account.monthly_expense ?? '0') }}</dd></div></dl>
           <p class="mt-3 text-sm">Resultado del mes: <strong>{{ monthlyNet(account) }}</strong></p>
+          @if (account.recurring_income_amount != null) {
+            <p class="mt-3 text-sm">Ingreso recurrente vigente · <strong>{{ money(account.recurring_income_amount, account.currency) }}</strong></p>
+            @if (account.pending_recurring_income && account.pending_recurring_income !== '0.00') {
+              <p class="text-sm text-slate-500">Previsto para este mes</p>
+            }
+          }
           <details class="mt-3 text-sm"><summary class="cursor-pointer">Detalle de entradas y salidas</summary><dl class="account-totals"><div><dt>Saldo inicial registrado</dt><dd>{{ money(account.monthly_opening ?? '0') }}</dd></div><div><dt>Pagos de cuotas</dt><dd>{{ money(account.monthly_card_payments ?? '0') }}</dd></div><div><dt>Transferencias recibidas</dt><dd>{{ money(account.monthly_transfer_in ?? '0') }}</dd></div><div><dt>Transferencias enviadas</dt><dd>{{ money(account.monthly_transfer_out ?? '0') }}</dd></div></dl><p class="mt-3 text-slate-500">Las transferencias y aperturas no son ingresos ni gastos. El pago de una cuota financiada es una salida: sus cuotas se contabilizan en el resumen del hogar, por vencimiento.</p></details><p class="break-words">{{ account.description }}</p><div class="mt-4 flex flex-wrap gap-3"><a class="text-brand-700 underline" routerLink="/app/transactions" [queryParams]="{account: account.id}">Movimientos</a>@if (canManage()) { <button (click)="edit(account)" class="text-brand-700 underline">Editar</button><button [disabled]="busy()" (click)="archive(account)" class="underline">{{ account.is_active ? 'Archivar' : 'Reactivar' }}</button> }</div></article>
       } @empty { @if (!loading()) { <div class="finance-card"><h2 class="font-bold">Todavía no hay cuentas</h2><p>Creá tu cuenta de efectivo, banco o billetera para empezar.</p></div> } }
     </section>
@@ -30,7 +36,18 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
         <p>Moneda: ARS</p>
         @if (!editingId) { <label>Saldo inicial<input class="form-input" name="opening" [(ngModel)]="draft.opening_balance" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" required></label><label>Fecha de apertura<input class="form-input" type="date" name="date" [(ngModel)]="draft.opening_date" required></label> }
         <label>Descripción<input class="form-input" name="description" [(ngModel)]="draft.description" maxlength="500"></label>
-        <div class="flex gap-3"><button class="btn-primary" [disabled]="form.invalid || busy()">{{ busy() ? 'Guardando…' : 'Guardar cuenta' }}</button><button type="button" [disabled]="busy()" (click)="showForm.set(false)">Cancelar</button></div>
+        <label class="flex items-center gap-2"><input type="checkbox" name="configureIncome" [(ngModel)]="configureIncome"> {{ editingId ? 'Actualizar ingreso mensual recurrente' : 'Configurar ingreso mensual recurrente' }}</label>
+        @if (configureIncome) {
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label>Importe mensual · ARS<input class="form-input" name="recurringIncomeAmount" [(ngModel)]="incomeAmount" inputmode="decimal" pattern="[0-9]{1,16}([.,][0-9]{1,2})?" required></label>
+            <label>Vigente desde<input class="form-input" type="month" name="recurringIncomeMonth" [min]="currentMonth" max="9999-11" [(ngModel)]="incomeMonth" required></label>
+          </div>
+          @if (incomeMonth && !validIncomeMonth()) {
+            <p class="text-sm text-red-600">Elegí el mes actual o uno posterior.</p>
+          }
+          <p class="text-sm text-slate-500">Usá 0 para dejar de prever este ingreso hasta el próximo cambio de importe. Si registrás un ingreso en esta cuenta, el panel muestra el importe registrado para ese mes.</p>
+        }
+        <div class="flex gap-3"><button class="btn-primary" [disabled]="form.invalid || busy() || !validIncomeMonth()">{{ busy() ? 'Guardando…' : 'Guardar cuenta' }}</button><button type="button" [disabled]="busy()" (click)="showForm.set(false)">Cancelar</button></div>
       </form></section>
     }
   `,
@@ -45,6 +62,10 @@ export class AccountsPageComponent {
   month = localDate().slice(0, 7); selectedAccountId = ''; private loadVersion = 0;
   editingId = ''; private retry = { fingerprint: '', key: '' };
   draft = { name: '', kind: 'cash', description: '', opening_balance: '0', opening_date: localDate() };
+  configureIncome = false;
+  incomeAmount = '';
+  incomeMonth = '';
+  get currentMonth(): string { return localDate().slice(0, 7); }
   constructor() {
     effect(() => { this.auth.activeHousehold(); ++this.loadVersion; this.accounts.set([]); this.selectedAccountId = ''; this.showForm.set(false); this.error.set(''); this.success.set(''); });
     effect(() => { const household = this.auth.activeHousehold()?.id; this.finance.changed(); if (household) void this.load(household); });
@@ -65,13 +86,31 @@ export class AccountsPageComponent {
     } catch (error) { if (version === this.loadVersion && household === this.auth.activeHousehold()?.id) this.error.set(financeError(error)); }
     finally { if (version === this.loadVersion) this.loading.set(false); }
   }
-  edit(account?: FinancialAccount): void { this.editingId = account?.id ?? ''; this.draft = { name: account?.name ?? '', kind: account?.kind ?? 'cash', description: account?.description ?? '', opening_balance: '0', opening_date: localDate() }; this.showForm.set(true); this.error.set(''); this.success.set(''); this.retry = { fingerprint: '', key: '' }; }
+  edit(account?: FinancialAccount): void {
+    this.editingId = account?.id ?? '';
+    this.draft = { name: account?.name ?? '', kind: account?.kind ?? 'cash', description: account?.description ?? '', opening_balance: '0', opening_date: localDate() };
+    this.configureIncome = false;
+    this.incomeAmount = '';
+    this.incomeMonth = this.month >= this.currentMonth ? this.month : this.currentMonth;
+    this.showForm.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.retry = { fingerprint: '', key: '' };
+  }
+  validIncomeMonth(): boolean {
+    return !this.configureIncome || (validMonth(this.incomeMonth) && this.incomeMonth >= this.currentMonth);
+  }
   kindLabel(kind: string): string { return ({ cash: 'Efectivo', bank: 'Banco', wallet: 'Billetera virtual', other: 'Otra cuenta' } as Record<string, string>)[kind] ?? kind; }
   canManage(): boolean { return ['owner', 'admin'].includes(this.auth.activeHousehold()?.role ?? ''); }
   async save(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || !this.validIncomeMonth()) return;
     const household = this.auth.activeHousehold()?.id;
-    const payload = this.editingId ? { name: this.draft.name, kind: this.draft.kind, description: this.draft.description } : { ...this.draft, opening_balance: this.draft.opening_balance.replace(',', '.') };
+    const account = this.editingId ? { name: this.draft.name, kind: this.draft.kind, description: this.draft.description } : { ...this.draft, opening_balance: this.draft.opening_balance.replace(',', '.') };
+    const payload = this.configureIncome ? {
+      ...account,
+      recurring_income_amount: this.incomeAmount.replace(',', '.'),
+      recurring_income_month: this.incomeMonth,
+    } : account;
     const path = this.editingId ? `accounts/${this.editingId}/` : 'accounts/';
     const fingerprint = JSON.stringify({ path, payload, household: this.auth.activeHousehold()?.id });
     if (this.retry.fingerprint !== fingerprint) this.retry = { fingerprint, key: crypto.randomUUID() };

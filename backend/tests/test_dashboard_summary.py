@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from apps.households.models import Household, HouseholdMembership
+from apps.wallets.models import AccountIncomeRate
 from tests.test_finance import account, payload, post
 from tests.test_finance import context as finance_context
 
@@ -154,6 +155,82 @@ def test_period_defaults_validation_and_decimal_precision(context):
     for month in ["2026-13", "2026-00", "2026-1", "bad", "0000-01", "9999-12", ""]:
         assert client.get("/api/v1/dashboard/summary/", {"month": month}).status_code == 400
         assert client.get("/api/v1/accounts/", {"month": month}).status_code == 400
+
+
+def test_recurring_account_income_effective_months_and_confirmed_movements(context):
+    client, _, home, membership = context
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 9, 10)):
+        created = post(
+            client,
+            "accounts",
+            {
+                "name": "Banco",
+                "kind": "bank",
+                "recurring_income_month": "2026-09",
+                "recurring_income_amount": "100.25",
+            },
+        )
+    assert created.status_code == 201, created.data
+    source = created.data["id"]
+    path = f"/api/v1/accounts/{source}/"
+
+    def change(month, amount, key=None, **fields):
+        return client.patch(
+            path,
+            {"recurring_income_month": month, "recurring_income_amount": amount, **fields},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=str(key or uuid4()),
+        )
+
+    def summary(month):
+        response = client.get("/api/v1/dashboard/summary/", {"month": month})
+        assert response.status_code == 200, response.data
+        return response.data
+
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 10, 10)):
+        assert summary("2026-10")["pending_recurring_income"] == "100.25"
+        assert change("2026-09", "200", name="Rechazado").status_code == 400
+        assert client.get(path).data["name"] == "Banco"
+        assert change("2026-10", "125.50", name="Sueldo").status_code == 200
+        assert summary("2026-09")["pending_recurring_income"] == "100.25"
+        assert summary("2026-10")["pending_recurring_income"] == "125.50"
+        assert summary("2026-11")["pending_recurring_income"] == "125.50"
+        key = uuid4()
+        assert change("2026-12", "150.75", key).status_code == 200
+        assert change("2026-12", "150.75", key).status_code == 200
+        assert change("2027-02", "0").status_code == 200
+        assert summary("2026-11")["pending_recurring_income"] == "125.50"
+        assert summary("2026-12")["pending_recurring_income"] == "150.75"
+        assert summary("2027-01")["pending_recurring_income"] == "150.75"
+        assert summary("2027-02")["pending_recurring_income"] == "0.00"
+        assert client.get("/api/v1/transactions/").data["count"] == 0
+        assert client.get(path, {"month": "2026-11"}).data["recurring_income_amount"] == "125.50"
+        received = post(client, "transactions", payload(home, source, "income", "120.00"))
+        assert received.status_code == 201, received.data
+        assert change("2026-10", "130.00").status_code == 200
+        october = summary("2026-10")
+        assert october["accounts"][0]["name"] == "Sueldo"
+        assert october["accounts"][0]["recurring_income_amount"] == "130.00"
+        assert october["income"] == october["balance"] == "120.00"
+        assert october["pending_recurring_income"] == "0.00"
+        assert october["recent"][0]["id"] == received.data["id"]
+        assert october["recent"][0]["revision"] == 1
+        assert client.get("/api/v1/transactions/").data["count"] == 1
+        assert summary("2026-11")["pending_recurring_income"] == "130.00"
+        assert AccountIncomeRate.objects.filter(account_id=source).count() == 4
+
+        membership.role = "member"
+        membership.save(update_fields=["role"])
+        assert change("2026-11", "200.00").status_code == 403
+        membership.role = "owner"
+        membership.save(update_fields=["role"])
+        other = Household.objects.create(name="Otro hogar")
+        HouseholdMembership.objects.create(user=membership.user, household=other, role="owner")
+        session = client.session
+        session["active_household_id"] = str(other.pk)
+        session.save()
+        assert change("2026-11", "200.00").status_code == 404
+        assert summary("2026-11")["pending_recurring_income"] == "0.00"
 
 
 def test_purchase_summary_counts_full_and_partial_payments_without_truncation(context):

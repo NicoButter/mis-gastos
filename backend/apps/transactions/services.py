@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.db.models import DecimalField, F, Q, Sum, Value
+from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.text import slugify
@@ -17,7 +17,7 @@ from apps.audit.models import AuditEvent
 from apps.categories.models import Category
 from apps.households.models import Household, HouseholdMembership
 from apps.households.services import resolve_active_membership
-from apps.wallets.models import FinancialAccount
+from apps.wallets.models import AccountIncomeRate, FinancialAccount
 
 from .models import FinancialTransaction, LedgerEntry, WriteReceipt
 from .serializers import AccountOutput, CategoryOutput, OperationOutput
@@ -74,6 +74,13 @@ def accounts(household_id, period=None):
             monthly_inflow=total(monthly & Q(entries__amount__gt=0)),
             monthly_outflow=total(monthly & Q(entries__amount__lt=0), -1),
             monthly_income=total(monthly & Q(entries__transaction__type="income")),
+            recurring_income_amount=Subquery(
+                AccountIncomeRate.objects.filter(
+                    account_id=OuterRef("pk"), effective_month__lte=start
+                )
+                .order_by("-effective_month")
+                .values("amount")[:1]
+            ),
             monthly_expense=total(monthly & Q(entries__transaction__type="expense"), -1),
             monthly_opening=total(monthly & Q(entries__transaction__type="opening")),
             monthly_transfer_in=total(
@@ -89,6 +96,25 @@ def accounts(household_id, period=None):
         .annotate(**annotations)
         .order_by("name", "id")
     )
+
+
+def save_income_rate(membership, account, month, amount):
+    try:
+        _, effective_month, _ = monthly_period(month)
+    except ValidationError as exc:
+        raise ValidationError({"recurring_income_month": exc.detail["month"]}) from exc
+    if effective_month < timezone.localdate().replace(day=1):
+        raise ValidationError({"recurring_income_month": "Elegí el mes actual o uno posterior."})
+    rate, created = AccountIncomeRate.objects.get_or_create(
+        account=account, effective_month=effective_month, defaults={"amount": amount}
+    )
+    if created:
+        audit(membership, "account_income.create", rate)
+    elif rate.amount != amount:
+        before = snapshot(rate)
+        rate.amount = amount
+        rate.save(update_fields=["amount"])
+        audit(membership, "account_income.update", rate, before)
 
 
 def operations(household_id):
@@ -216,36 +242,41 @@ def write(user, household_id, key, action, data, pk=None):
         from apps.recurring.services import mutate
 
         result = mutate(membership, action, data, pk)
-    elif action == "account.create":
+    elif action in {"account.create", "account.update"}:
         fields = dict(data)
-        opening = fields.pop("opening_balance")
-        date = fields.pop("opening_date")
-        if not fields.get("is_active", True):
-            raise ValidationError({"is_active": "Creá la cuenta activa antes de archivarla."})
-        obj = FinancialAccount.objects.create(household_id=household_id, **fields)
-        audit(membership, action, obj)
-        if opening:
-            operation = FinancialTransaction.objects.create(
-                household_id=household_id,
-                creator=user,
-                type="opening",
-                amount=opening,
-                account=obj,
-                effective_date=date,
-                description="Saldo inicial",
-            )
-            post_entries(operation)
-            audit(membership, "opening.create", operation)
-        result = AccountOutput(accounts(household_id).get(pk=obj.pk)).data
-    elif action == "account.update":
-        obj = scoped(FinancialAccount, membership, pk)
-        if set(data) - {"name", "kind", "description", "is_active"}:
-            raise ValidationError("La moneda y apertura no se pueden modificar.")
-        before = snapshot(obj)
-        for field, value in data.items():
-            setattr(obj, field, value)
-        obj.save()
-        audit(membership, action, obj, before)
+        income_month = fields.pop("recurring_income_month", None)
+        income_amount = fields.pop("recurring_income_amount", None)
+        if action == "account.create":
+            opening = fields.pop("opening_balance")
+            opening_date = fields.pop("opening_date")
+            if not fields.get("is_active", True):
+                raise ValidationError({"is_active": "Creá la cuenta activa antes de archivarla."})
+            obj = FinancialAccount.objects.create(household_id=household_id, **fields)
+            audit(membership, action, obj)
+            if opening:
+                operation = FinancialTransaction.objects.create(
+                    household_id=household_id,
+                    creator=user,
+                    type="opening",
+                    amount=opening,
+                    account=obj,
+                    effective_date=opening_date,
+                    description="Saldo inicial",
+                )
+                post_entries(operation)
+                audit(membership, "opening.create", operation)
+        else:
+            obj = scoped(FinancialAccount, membership, pk)
+            if set(fields) - {"name", "kind", "description", "is_active"}:
+                raise ValidationError("La moneda y apertura no se pueden modificar.")
+            if fields:
+                before = snapshot(obj)
+                for field, value in fields.items():
+                    setattr(obj, field, value)
+                obj.save()
+                audit(membership, action, obj, before)
+        if income_month is not None:
+            save_income_rate(membership, obj, income_month, income_amount)
         result = AccountOutput(accounts(household_id).get(pk=obj.pk)).data
     elif action.startswith("category"):
         if action == "category.create":

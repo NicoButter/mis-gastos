@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.db import models
 
@@ -20,6 +21,13 @@ class FinancialAccount(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    @property
+    def pending_recurring_income(self):
+        # A posted income in the selected account and month supersedes its forecast.
+        if getattr(self, "monthly_income", None):
+            return Decimal("0")
+        return getattr(self, "recurring_income_amount", None) or Decimal("0")
+
     class Meta:
         ordering = ["name", "id"]
         constraints = [
@@ -30,3 +38,21 @@ class FinancialAccount(models.Model):
             ),
         ]
         indexes = [models.Index(fields=["household", "is_active"])]
+
+
+class AccountIncomeRate(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    account = models.ForeignKey(FinancialAccount, on_delete=models.PROTECT)
+    effective_month = models.DateField()
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "effective_month"], name="account_income_rate_unique_month"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0, effective_month__day=1),
+                name="account_income_rate_valid",
+            ),
+        ]

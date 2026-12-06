@@ -355,6 +355,10 @@ class SummaryView(TenantMixin, APIView):
                     "month": raw,
                     "balance": sum((item.balance for item in account_list), Decimal("0")),
                     "income": income,
+                    "pending_recurring_income": sum(
+                        (account.pending_recurring_income for account in account_list),
+                        Decimal("0"),
+                    ),
                     "expense": expense,
                     "net": income - expense,
                     "count": current.exclude(type="opening").count(),

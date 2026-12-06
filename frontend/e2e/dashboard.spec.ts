@@ -1,6 +1,52 @@
 import { expect, test } from '@playwright/test';
 import { isolateHousehold } from './household';
 
+test('account editing updates the dashboard forecast by effective month', async ({ page }) => {
+  await isolateHousehold(page, 'Ingresos previstos');
+  await page.goto('/app/accounts');
+  const period = page.getByLabel('Mes', { exact: true });
+  await expect(period).toHaveValue(/^\d{4}-\d{2}$/);
+  const currentMonth = await period.inputValue();
+  await page.getByRole('button', { name: 'Agregar cuenta' }).click();
+  await page.getByLabel('Nombre', { exact: true }).fill('Cuenta sueldo');
+  await page.getByLabel('Configurar ingreso mensual recurrente').check();
+  await page.getByLabel('Importe mensual · ARS').fill('1000,50');
+  await expect(page.getByLabel('Vigente desde')).toHaveValue(currentMonth);
+  await page.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await expect(page.getByText('Cuenta guardada.')).toBeVisible();
+  await expect(page.getByText('Ingreso recurrente vigente')).toContainText('1.000,50');
+
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByLabel('Nombre', { exact: true }).fill('Sueldo actualizado');
+  await page.getByLabel('Actualizar ingreso mensual recurrente').check();
+  await page.getByLabel('Importe mensual · ARS').fill('1200');
+  await page.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await expect(page.getByRole('heading', { name: 'Sueldo actualizado' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(period).not.toHaveValue(currentMonth);
+  const nextMonth = await period.inputValue();
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByLabel('Actualizar ingreso mensual recurrente').check();
+  await expect(page.getByLabel('Vigente desde')).toHaveValue(nextMonth);
+  await page.getByLabel('Importe mensual · ARS').fill('1450');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await expect(page.getByText('Ingreso recurrente vigente')).toContainText('1.450,00');
+
+  await page.goto('/app');
+  const income = page.getByTestId('monthly-income');
+  await expect(income.locator('.kpi-amount')).toContainText('1.200,00');
+  await expect(income).toContainText('ingresos recurrentes previstos');
+  await page.getByRole('button', { name: 'Mes anterior' }).click();
+  await expect(income.locator('.kpi-amount')).toContainText('0,00');
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(period).toHaveValue(currentMonth);
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(income.getByTestId('account-income')).toContainText('1.450,00');
+  await expect(page.getByTestId('available-balance')).toContainText('0,00');
+});
+
 test('dashboard hierarchy, current balance, monthly navigation and account flows', async ({ page }, testInfo) => {
   await isolateHousehold(page, 'Dashboard E2E');
   await page.goto('/app/accounts');
