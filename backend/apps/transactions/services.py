@@ -271,7 +271,58 @@ def write(user, household_id, key, action, data, pk=None):
         if receipt.fingerprint != fingerprint:
             raise Conflict()
         return receipt.response, True
-    if action.startswith("card"):
+    if action == "income.confirm":
+        today = timezone.localdate()
+        raw, start, end = monthly_period()
+        if data["month"] != raw:
+            raise ValidationError({"month": "El mes actual cambió. Actualizá el panel."})
+        account = scoped(FinancialAccount, membership, data["account_id"])
+        if not account.is_active:
+            raise ValidationError({"account_id": "La cuenta está archivada."})
+        account = accounts(household_id, (raw, start, end)).get(pk=account.pk)
+        amount = account.pending_recurring_income
+        if not account.recurring_income_amount or amount <= 0:
+            raise ValidationError({"account_id": "Esta cuenta no tiene un cobro pendiente."})
+        if FinancialTransaction.objects.filter(
+            household_id=household_id,
+            account=account,
+            type="income",
+            status="posted",
+            effective_date__gte=start,
+            effective_date__lt=end,
+            recurring_income_month__isnull=True,
+        ).exists():
+            raise ValidationError(
+                {
+                    "account_id": "Hay ingresos sin conciliar. Revisalos en Movimientos y "
+                    "concilialos o corregilos antes de confirmar el cobro."
+                }
+            )
+        category = Category.objects.filter(
+            household_id=household_id, slug="income-sueldo", type="income", is_active=True
+        ).first()
+        if not category:
+            raise ValidationError(
+                {"category": "Activá la categoría Sueldo para confirmar el cobro."}
+            )
+        obj = FinancialTransaction.objects.create(
+            household_id=household_id,
+            creator=user,
+            type="income",
+            amount=amount,
+            account=account,
+            category=category,
+            effective_date=today,
+            recurring_income_month=start,
+            recurring_income_final=True,
+            description="Ingreso recurrente",
+        )
+        post_entries(obj)
+        audit(membership, "transaction.create", obj)
+        result = OperationOutput(
+            operations(household_id).get(pk=obj.pk), context={"membership": membership}
+        ).data
+    elif action.startswith("card"):
         from apps.credit_cards.services import mutate
 
         result = mutate(membership, action, data, pk)

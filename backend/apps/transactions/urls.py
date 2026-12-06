@@ -4,7 +4,14 @@ from rest_framework.routers import DefaultRouter
 from apps.credit_cards.views import CardViewSet, InstallmentViewSet, PurchaseViewSet
 from apps.recurring.views import OccurrenceViewSet, RecurringViewSet
 
-from .views import AccountViewSet, CategoryViewSet, SummaryView, TransactionViewSet, TransferView
+from .views import (
+    AccountViewSet,
+    CategoryViewSet,
+    CurrentIncomeView,
+    SummaryView,
+    TransactionViewSet,
+    TransferView,
+)
 
 router = DefaultRouter()
 router.register("recurring-expenses", RecurringViewSet, basename="recurring-expense")
@@ -20,4 +27,5 @@ urlpatterns = [
     path("", include(router.urls)),
     path("transfers/", TransferView.as_view()),
     path("dashboard/summary/", SummaryView.as_view()),
+    path("dashboard/current-income/", CurrentIncomeView.as_view()),
 ]

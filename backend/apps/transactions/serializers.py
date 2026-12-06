@@ -77,6 +77,11 @@ class VoidInput(StrictSerializer):
     expected_revision = serializers.IntegerField(min_value=1)
 
 
+class ConfirmIncomeInput(StrictSerializer):
+    account_id = serializers.UUIDField()
+    month = serializers.RegexField(r"\A[0-9]{4}-[0-9]{2}\Z")
+
+
 class AccountOutput(serializers.ModelSerializer):
     month = serializers.CharField(read_only=True, required=False)
     monthly_inflow = serializers.DecimalField(

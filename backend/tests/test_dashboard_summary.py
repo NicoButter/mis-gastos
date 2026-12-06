@@ -244,6 +244,198 @@ def test_recurring_account_income_effective_months_and_confirmed_movements(conte
         assert summary("2026-11")["pending_recurring_income"] == "0.00"
 
 
+def test_existing_and_new_accounts_use_effective_rates_without_inference(context):
+    client, user, home, _ = context
+    legacy = account(client, "Gremio", opening="345000")
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 10, 1)):
+        created = post(
+            client,
+            "accounts",
+            {
+                "name": "Cámara",
+                "kind": "bank",
+                "recurring_income_month": "2026-10",
+                "recurring_income_amount": "1000",
+            },
+        )
+        assert created.status_code == 201, created.data
+        current = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+        rows = {row["name"]: row for row in current["accounts"]}
+        assert rows["Gremio"]["recurring_income_amount"] is None
+        assert rows["Gremio"]["pending_recurring_income"] == "0.00"
+        assert rows["Cámara"]["recurring_income_amount"] == "1000.00"
+        assert current["projected_income"] == "1000.00"
+        for month, amount in [("2026-10", "0"), ("2026-11", "500"), ("2027-01", "600")]:
+            response = client.patch(
+                f"/api/v1/accounts/{legacy}/",
+                {"recurring_income_month": month, "recurring_income_amount": amount},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+            )
+            assert response.status_code == 200, response.data
+        october = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+        assert {row["name"]: row["recurring_income_amount"] for row in october["accounts"]} == {
+            "Cámara": "1000.00",
+            "Gremio": "0.00",
+        }
+        assert (
+            client.get("/api/v1/dashboard/summary/?month=2026-09").data["projected_income"]
+            == "0.00"
+        )
+        november = client.get("/api/v1/dashboard/summary/?month=2026-11").data
+        assert november["projected_income"] == "1500.00"
+        january = client.get("/api/v1/dashboard/summary/?month=2027-01").data
+        assert january["projected_income"] == "1600.00"
+        received = post(
+            client,
+            "transactions",
+            payload(
+                home,
+                legacy,
+                "income",
+                "200",
+                effective_date="2026-11-15",
+                recurring_income_month="2026-11",
+            ),
+        )
+        assert received.status_code == 201, received.data
+        november = client.get("/api/v1/dashboard/summary/?month=2026-11").data
+        assert november["income"] == "200.00"
+        assert november["pending_recurring_income"] == "1300.00"
+        assert november["projected_income"] == "1500.00"
+        other = Household.objects.create(name="Otro")
+        HouseholdMembership.objects.create(user=user, household=other, role="owner")
+        session = client.session
+        session["active_household_id"] = str(other.pk)
+        session.save()
+        assert client.get("/api/v1/dashboard/summary/?month=2026-11").data["accounts"] == []
+
+
+def test_income_rate_migration_preserves_preexisting_account():
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    targets = executor.loader.graph.leaf_nodes()
+    executor.migrate([("wallets", "0001_initial")])
+    old_apps = executor.loader.project_state([("wallets", "0001_initial")]).apps
+    household = old_apps.get_model("households", "Household").objects.create(name="Anterior")
+    legacy = old_apps.get_model("wallets", "FinancialAccount").objects.create(
+        household_id=household.pk, name="Gremio anterior", kind="bank"
+    )
+    executor = MigrationExecutor(connection)
+    executor.migrate(targets)
+    from apps.transactions.services import accounts, monthly_period
+
+    row = accounts(household.pk, monthly_period("2026-10")).get(pk=legacy.pk)
+    assert row.name == "Gremio anterior"
+    assert row.recurring_income_amount is None
+    assert row.pending_recurring_income == 0
+
+
+def test_confirm_income_uses_pending_and_prevents_duplicate_or_unreconciled(context):
+    client, user, home, _ = context
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 10, 10)):
+        ids = []
+        for name, amount in [("Cámara", "1000"), ("Gremio", "500")]:
+            response = post(
+                client,
+                "accounts",
+                {
+                    "name": name,
+                    "kind": "bank",
+                    "recurring_income_month": "2026-10",
+                    "recurring_income_amount": amount,
+                },
+            )
+            assert response.status_code == 201, response.data
+            ids.append(response.data["id"])
+        partial = post(
+            client,
+            "transactions",
+            payload(
+                home,
+                ids[0],
+                "income",
+                "300",
+                recurring_income_month="2026-10",
+            ),
+        )
+        assert partial.status_code == 201
+        key = uuid4()
+        data = {"account_id": ids[0], "month": "2026-10"}
+        result = post(client, "dashboard/current-income", data, key)
+        assert result.status_code == 201, result.data
+        assert result.data["amount"] == "700.00"
+        assert result.data["recurring_income_final"] is True
+        assert post(client, "dashboard/current-income", data, key).data["id"] == result.data["id"]
+        assert post(client, "dashboard/current-income", data).status_code == 400
+        summary = client.get("/api/v1/dashboard/summary/?month=2026-10").data
+        assert summary["income"] == "1000.00"
+        assert summary["pending_recurring_income"] == "500.00"
+        assert summary["projected_income"] == "1500.00"
+        extra = post(client, "transactions", payload(home, ids[1], "income", "50"))
+        assert extra.status_code == 201
+        second = {"account_id": ids[1], "month": "2026-10"}
+        assert post(client, "dashboard/current-income", second).status_code == 400
+        assert (
+            post(client, "dashboard/current-income", {**second, "month": "2026-09"}).status_code
+            == 400
+        )
+        assert (
+            post(
+                client, f"transactions/{extra.data['id']}/void", {"expected_revision": 1}
+            ).status_code
+            == 200
+        )
+        assert post(client, "dashboard/current-income", second).status_code == 201
+        other = Household.objects.create(name="Otro")
+        HouseholdMembership.objects.create(user=user, household=other, role="owner")
+        session = client.session
+        session["active_household_id"] = str(other.pk)
+        session.save()
+        assert post(client, "dashboard/current-income", second).status_code == 404
+
+
+def test_concurrent_income_confirmations_create_one_movement(context):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import close_old_connections
+    from rest_framework.exceptions import ValidationError
+
+    from apps.transactions.models import FinancialTransaction
+    from apps.transactions.services import write
+
+    client, user, home, _ = context
+    with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 10, 10)):
+        created = post(
+            client,
+            "accounts",
+            {
+                "name": "Sueldo",
+                "kind": "bank",
+                "recurring_income_month": "2026-10",
+                "recurring_income_amount": "500",
+            },
+        )
+        assert created.status_code == 201
+        data = {"account_id": created.data["id"], "month": "2026-10"}
+
+        def confirm(_):
+            close_old_connections()
+            try:
+                write(user, home.pk, uuid4(), "income.confirm", data)
+                return "ok"
+            except ValidationError:
+                return "closed"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(confirm, range(2))) == ["closed", "ok"]
+        assert FinancialTransaction.objects.filter(household=home, type="income").count() == 1
+
+
 def test_reconciliation_counts_only_linked_receipts_and_recalculates_on_correction(context):
     client, _, home, _ = context
     with patch("apps.transactions.services.timezone.localdate", return_value=date(2026, 9, 10)):

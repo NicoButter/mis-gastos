@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
@@ -24,6 +25,7 @@ from .serializers import (
     AuditOutput,
     CategoryInput,
     CategoryOutput,
+    ConfirmIncomeInput,
     OperationInput,
     OperationOutput,
     SummaryOutput,
@@ -246,6 +248,26 @@ class TransferView(TenantMixin, APIView):
         if not isinstance(request.data, Mapping) or request.data.get("type") != "transfer":
             raise ValidationError({"type": "Este endpoint sólo acepta transferencias."})
         return self.mutate(request, "transaction.create", OperationInput)
+
+
+class CurrentIncomeView(TenantMixin, APIView):
+    def get(self, request):
+        today = timezone.localdate()
+        period = services.monthly_period(today.strftime("%Y-%m"))
+        return Response(
+            {
+                "month": period[0],
+                "date": today.isoformat(),
+                "accounts": AccountOutput(
+                    services.accounts(self.membership.household_id, period).filter(is_active=True),
+                    many=True,
+                ).data,
+            }
+        )
+
+    @extend_schema(request=ConfirmIncomeInput, responses=OperationOutput, parameters=[KEY])
+    def post(self, request):
+        return self.mutate(request, "income.confirm", ConfirmIncomeInput)
 
 
 class SummaryView(TenantMixin, APIView):

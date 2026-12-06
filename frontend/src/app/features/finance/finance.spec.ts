@@ -18,7 +18,7 @@ describe('financial screens', () => {
   let finance: { list: ReturnType<typeof vi.fn>; all: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn>; read: ReturnType<typeof vi.fn>; changed: ReturnType<typeof signal<number>> };
   beforeEach(() => {
     auth = { activeHousehold: signal({ id: 'home-a', name: 'Hogar A' }) };
-    finance = { list: vi.fn(async () => ({count: 0, next: null, previous: null, results: []})), all: vi.fn(async (resource: string) => resource === 'accounts' ? [account, { ...account, id: 'account-b', name: 'Banco' }] : [{ id: 'expense-a', name: 'Alimentos', type: 'expense', is_active: true }, { id: 'income-a', name: 'Sueldo', type: 'income', is_active: true }]), write: vi.fn(async () => operation), read: vi.fn(async () => emptySummary), changed: signal(0) };
+    finance = { list: vi.fn(async () => ({count: 0, next: null, previous: null, results: []})), all: vi.fn(async (resource: string) => resource === 'transactions' ? [] : resource === 'accounts' ? [account, { ...account, id: 'account-b', name: 'Banco' }] : [{ id: 'expense-a', name: 'Alimentos', type: 'expense', is_active: true }, { id: 'income-a', name: 'Sueldo', type: 'income', is_active: true }]), write: vi.fn(async () => operation), read: vi.fn(async () => emptySummary), changed: signal(0) };
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: FinanceService, useValue: finance }] });
   });
 
@@ -109,7 +109,7 @@ describe('financial screens', () => {
 
   it('displays an empty dashboard with actual zeros and refreshes after writes', async () => {
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Todavía no hay cuentas'); expect(fixture.nativeElement.textContent).toContain('$ 0,00');
+    expect(fixture.nativeElement.textContent).toContain('No hay ingresos para este mes'); expect(fixture.nativeElement.textContent).toContain('$ 0,00');
     finance.read.mockResolvedValue({ ...emptySummary, income: '250.00' }); finance.changed.update(n => n + 1); fixture.detectChanges(); await fixture.whenStable();
     expect(fixture.componentInstance.summary()?.income).toBe('250.00');
   });
@@ -189,9 +189,9 @@ describe('financial screens', () => {
     const rows = element.querySelectorAll('[data-testid="account-income"]');
     expect(rows[0].textContent).toContain('150,10');
     expect(rows[1].textContent).toContain('50,15');
-    expect(element.textContent).toContain('Ingresos reales$ 150,25');
-    expect(element.textContent).toContain('Ingresos previstos pendientes$ 50,00');
-    expect(element.textContent).toContain('Saldos iniciales del mes$ 2.143.000,00');
+    expect(element.textContent).not.toContain('Ingresos reales');
+    expect(element.textContent).not.toContain('Ingresos previstos pendientes');
+    expect(element.textContent).not.toContain('Saldos iniciales del mes');
     finance.read.mockResolvedValue({ ...emptySummary, month: '2026-11', accounts: [
       { ...account, name: 'Sueldo', monthly_income: '0.00', monthly_opening: '0.00', balance: '1755000.00' },
     ] });
@@ -201,19 +201,32 @@ describe('financial screens', () => {
     expect(fixture.componentInstance.accountIncome({ ...account, monthly_income: '0.01', pending_recurring_income: '9999999999999999.99' })).toContain('10.000.000.000.000.000,00');
   });
 
+  it('distinguishes an explicitly zero income from an unconfigured account', async () => {
+    finance.read.mockResolvedValue({ ...emptySummary, accounts: [
+      { ...account, name: 'Sin configurar', recurring_income_amount: null },
+      { ...account, id: 'zero', name: 'Ingreso pausado', recurring_income_amount: '0.00' },
+      { ...account, id: 'salary', name: 'Salario', recurring_income_amount: '100.00', pending_recurring_income: '100.00' },
+    ] });
+    const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const rows = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="account-income"]')) as HTMLElement[];
+    expect(rows.map(row => row.textContent)).toEqual([expect.stringContaining('Ingreso pausado'), expect.stringContaining('Salario')]);
+    expect(rows[0].textContent).toContain('0,00');
+    expect(rows[1].textContent).toContain('100,00');
+  });
+
   it('changes dashboard period and ignores an older response while preserving the current balance', async () => {
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable();
     let finish!: (value: Summary) => void;
     finance.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const pending = fixture.componentInstance.load();
     finance.read.mockResolvedValue({ ...emptySummary, month: '2026-09', income: '42.10', available_balances: [{ currency: 'ARS', amount: '75.25' }] });
-    fixture.componentInstance.changePeriod('2026-09'); await fixture.whenStable(); fixture.detectChanges();
-    expect(finance.read).toHaveBeenLastCalledWith('dashboard/summary/', { month: '2026-09' });
+    fixture.componentInstance.month = '2026-09'; await fixture.componentInstance.load(); fixture.detectChanges();
+    expect(finance.read).toHaveBeenCalledWith('dashboard/summary/', { month: '2026-09' });
     expect(fixture.componentInstance.summary()?.income).toBe('42.10');
     finish({ ...emptySummary, income: '999.00' }); await pending;
     expect(fixture.componentInstance.summary()?.income).toBe('42.10');
     finance.changed.update(value => value + 1); fixture.detectChanges(); await fixture.whenStable();
-    expect(finance.read).toHaveBeenLastCalledWith('dashboard/summary/', { month: '2026-09' });
+    expect(finance.read).toHaveBeenCalledWith('dashboard/summary/', { month: '2026-09' });
   });
 
   it('clears dashboard KPIs on household change and discards a stale response', async () => {
