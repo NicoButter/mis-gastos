@@ -16,9 +16,9 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
     @if (summary(); as data) {
       <section class="dashboard-kpis mt-6" aria-label="Resumen financiero">
         <article class="available-card" data-testid="available-balance">
-          <h2 class="text-base font-semibold text-teal-100">Disponible</h2>
-          @for (balance of data.available_balances; track balance.currency) { <p class="kpi-amount available-amount">{{ money(balance.amount, balance.currency) }}</p> }
-          <p class="mt-4 text-sm text-teal-100">Saldo actual de tus cuentas activas</p>
+          <h2 class="text-base font-semibold text-teal-100">Disponible actual</h2>
+          <p class="kpi-amount available-amount">{{ money(data.general_available, data.currency) }}</p>
+          <p class="mt-4 text-sm text-teal-100">Dinero disponible acumulado</p>
         </article>
         <article class="finance-card" data-testid="monthly-income">
           <h2 class="text-sm font-semibold text-slate-500">Ingresos totales</h2>

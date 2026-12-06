@@ -43,7 +43,7 @@ test('gasto rápido sin cuenta y corrección de la imputación', async ({ page }
   await page.goto('/app');
   await expect(page.getByTestId('monthly-expense')).toContainText('25,00');
   await expect(page.getByTestId('monthly-expense')).toContainText('−$ 25,00');
-  await expect(page.getByTestId('available-balance')).toContainText('0,00');
+  await expect(page.getByTestId('available-balance')).toContainText('−$ 25,00');
   await page.goto('/app/transactions');
   const expense = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Gasto sin cuenta' }) });
   await expect(expense).toContainText('Sin asignar');
@@ -68,7 +68,7 @@ test('gasto rápido sin cuenta y corrección de la imputación', async ({ page }
   await expect(page.getByLabel('Cuenta de origen')).toHaveValue('');
   await page.goto('/app');
   await expect(page.getByTestId('monthly-expense')).toContainText('35,00');
-  await expect(page.getByTestId('available-balance')).toContainText('90,00');
+  await expect(page.getByTestId('available-balance')).toContainText('65,00');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -78,7 +78,7 @@ test('sesión real, estados vacíos y ciclo financiero completo', async ({ page 
   await page.route('**/api/v1/auth/me/', async route => { await new Promise(resolve => setTimeout(resolve, 200)); await route.continue(); });
   await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Panel financiero' })).toBeVisible();
-  await expect(page.getByText('Todavía no hay cuentas.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No hay ingresos para este mes.', { exact: true })).toBeVisible();
   await navigate(page, 'Modo rápido');
   await expect(page.getByText('Necesitás una cuenta activa.', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Guardar gasto' })).toBeDisabled();

@@ -240,6 +240,7 @@ class SummaryOutput(serializers.Serializer):
     currency = serializers.CharField()
     month = serializers.CharField()
     balance = serializers.DecimalField(max_digits=24, decimal_places=2)
+    general_available = serializers.DecimalField(max_digits=24, decimal_places=2)
     income = serializers.DecimalField(max_digits=24, decimal_places=2)
     pending_recurring_income = serializers.DecimalField(max_digits=24, decimal_places=2)
     projected_income = serializers.DecimalField(max_digits=24, decimal_places=2)

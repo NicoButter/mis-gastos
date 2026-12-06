@@ -141,6 +141,115 @@ def test_card_payment_is_outflow_not_a_second_expense(context):
     assert details["monthly_card_payments"] == details["monthly_outflow"] == "16.67"
     assert details["monthly_income"] == details["monthly_expense"] == "0.00"
     assert details["balance"] == february["available_balances"][0]["amount"] == "183.33"
+    assert march["general_available"] == "183.33"
+
+
+def test_general_available_accumulates_real_flows_and_unassigned_expenses(context):
+    client, user, home, _ = context
+    source = account(client, "Efectivo", "100")
+    target = account(client, "Banco", "0")
+    other = post(
+        client,
+        "accounts",
+        {
+            "name": "Otra",
+            "kind": "other",
+            "opening_balance": "30",
+            "opening_date": "2026-09-01",
+        },
+    ).data["id"]
+    assert (
+        client.patch(
+            f"/api/v1/accounts/{other}/",
+            {"is_active": False},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+        ).status_code
+        == 200
+    )
+    assert (
+        post(
+            client,
+            "transfers",
+            payload(
+                home,
+                source,
+                "transfer",
+                "20",
+                destination_id=target,
+            ),
+        ).status_code
+        == 201
+    )
+    unassigned = post(
+        client,
+        "transactions",
+        payload(
+            home,
+            None,
+            "expense",
+            "40",
+            effective_date="2026-09-25",
+        ),
+    ).data
+    assert (
+        post(
+            client,
+            "transactions",
+            payload(
+                home,
+                source,
+                "expense",
+                "10",
+            ),
+        ).status_code
+        == 201
+    )
+    assert (
+        post(
+            client,
+            "transactions",
+            payload(
+                home,
+                source,
+                "income",
+                "1000",
+                effective_date="2028-01-01",
+            ),
+        ).status_code
+        == 201
+    )
+    for month in ["2026-09", "2026-10", "2027-01"]:
+        summary = client.get("/api/v1/dashboard/summary/", {"month": month}).data
+        assert summary["general_available"] == "80.00"
+    path = f"/api/v1/transactions/{unassigned['id']}/"
+    assigned = client.patch(
+        path,
+        {"account_id": source, "expected_revision": 1},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+    )
+    assert assigned.status_code == 200
+    assert client.get("/api/v1/dashboard/summary/").data["general_available"] == "80.00"
+    corrected = client.patch(
+        path,
+        {"account_id": None, "amount": "150", "expected_revision": 2},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+    )
+    assert corrected.status_code == 200
+    assert client.get("/api/v1/dashboard/summary/").data["general_available"] == "-30.00"
+    assert (
+        post(client, f"transactions/{unassigned['id']}/void", {"expected_revision": 3}).status_code
+        == 200
+    )
+    assert client.get("/api/v1/dashboard/summary/").data["general_available"] == "120.00"
+    other_home = Household.objects.create(name="Otro")
+    HouseholdMembership.objects.create(user=user, household=other_home, role="owner")
+    session = client.session
+    session["active_household_id"] = str(other_home.pk)
+    session.save()
+    assert client.get("/api/v1/dashboard/summary/").data["general_available"] == "0.00"
 
 
 def test_period_defaults_validation_and_decimal_precision(context):
@@ -374,6 +483,7 @@ def test_confirm_income_uses_pending_and_prevents_duplicate_or_unreconciled(cont
         assert summary["income"] == "1000.00"
         assert summary["pending_recurring_income"] == "500.00"
         assert summary["projected_income"] == "1500.00"
+        assert summary["general_available"] == "1000.00"
         extra = post(client, "transactions", payload(home, ids[1], "income", "50"))
         assert extra.status_code == 201
         second = {"account_id": ids[1], "month": "2026-10"}
@@ -389,6 +499,7 @@ def test_confirm_income_uses_pending_and_prevents_duplicate_or_unreconciled(cont
             == 200
         )
         assert post(client, "dashboard/current-income", second).status_code == 201
+        assert client.get("/api/v1/dashboard/summary/").data["general_available"] == "1500.00"
         other = Household.objects.create(name="Otro")
         HouseholdMembership.objects.create(user=user, household=other, role="owner")
         session = client.session

@@ -106,6 +106,23 @@ def accounts(household_id, period=None):
     )
 
 
+def general_available(household_id, today):
+    ledger_total = LedgerEntry.objects.filter(
+        household_id=household_id,
+        transaction__status="posted",
+        transaction__effective_date__lte=today,
+        revision=F("transaction__revision"),
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    unassigned = FinancialTransaction.objects.filter(
+        household_id=household_id,
+        type="expense",
+        status="posted",
+        account__isnull=True,
+        effective_date__lte=today,
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    return ledger_total - unassigned
+
+
 def save_income_rate(membership, account, month, amount):
     try:
         _, effective_month, _ = monthly_period(month)

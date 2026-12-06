@@ -30,6 +30,7 @@ export interface Summary {
   available_balances: { currency: string; amount: string }[]; card_pending?: string;
   upcoming_installments?: CardInstallment[]; currency: string; month: string; balance: string;
   income: string; expense: string; net: string; count: number; accounts: FinancialAccount[];
+  general_available: string;
   recent: Operation[]; distribution: { name: string; amount: string }[];
   pending_recurring_income?: string;
   projected_income?: string;

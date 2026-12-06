@@ -11,7 +11,7 @@ import { DashboardPageComponent } from '../home/dashboard-page.component';
 
 const account: FinancialAccount = { id: 'account-a', name: 'Efectivo', kind: 'cash', currency: 'ARS', description: '', is_active: true, balance: '0.00' };
 const operation: Operation = { id: 'operation-a', type: 'expense', amount: '10.25', currency: 'ARS', effective_date: '2026-10-09', description: '', account_id: account.id, destination_id: null, category_id: 'expense-a', account_name: account.name, destination_name: null, category_name: 'Alimentos', creator_name: 'Persona', status: 'posted', revision: 1, can_edit: true };
-const emptySummary: Summary = { available_balances: [{ currency: 'ARS', amount: '0.00' }], currency: 'ARS', month: '2026-10', balance: '0.00', income: '0.00', expense: '0.00', net: '0.00', count: 0, accounts: [], recent: [], distribution: [] };
+const emptySummary: Summary = { general_available: '0.00', available_balances: [{ currency: 'ARS', amount: '0.00' }], currency: 'ARS', month: '2026-10', balance: '0.00', income: '0.00', expense: '0.00', net: '0.00', count: 0, accounts: [], recent: [], distribution: [] };
 
 describe('financial screens', () => {
   let auth: { activeHousehold: ReturnType<typeof signal<{id: string; name: string} | null>> };
@@ -158,7 +158,7 @@ describe('financial screens', () => {
   });
 
   it('renders only dashboard totals, income by account and purchase progress', async () => {
-    finance.read.mockResolvedValue({ ...emptySummary, balance: '999.00', available_balances: [{ currency: 'ARS', amount: '123.45' }], income: '100.00', expense: '150.25', net: '-50.25', accounts: [{ ...account, name: 'Banco', monthly_income: '100.00' }], installment_purchases: [{ id: 'purchase-a', description: 'Heladera', card_name: 'Visa', creditor: '', amount: '600.00', installments_count: 6, paid_installments: 2, remaining_installments: 4, paid_amount: '225.00', pending_amount: '375.00' }] });
+    finance.read.mockResolvedValue({ ...emptySummary, general_available: '123.45', balance: '999.00', available_balances: [{ currency: 'ARS', amount: '123.45' }], income: '100.00', expense: '150.25', net: '-50.25', accounts: [{ ...account, name: 'Banco', monthly_income: '100.00' }], installment_purchases: [{ id: 'purchase-a', description: 'Heladera', card_name: 'Visa', creditor: '', amount: '600.00', installments_count: 6, paid_installments: 2, remaining_installments: 4, paid_amount: '225.00', pending_amount: '375.00' }] });
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
     expect(element.querySelector('[data-testid="available-balance"]')?.textContent).toContain('123,45');
@@ -175,7 +175,7 @@ describe('financial screens', () => {
     expect(element.querySelectorAll('.dashboard-kpis > article')).toHaveLength(3);
     expect(element.querySelectorAll('section')).toHaveLength(2);
     for (const title of ['Resultado del mes', 'Cuentas y saldos', 'Gastos por categoría', 'Últimos movimientos', 'Próximos gastos recurrentes']) expect(element.textContent).not.toContain(title);
-    expect(element.textContent).toContain('Saldo actual');
+    expect(element.textContent).toContain('Dinero disponible acumulado');
   });
 
   it('shows actual, pending and projected income separately from opening balances', async () => {

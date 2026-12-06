@@ -379,6 +379,9 @@ class SummaryView(TenantMixin, APIView):
                     "currency": "ARS",
                     "month": raw,
                     "balance": sum((item.balance for item in account_list), Decimal("0")),
+                    "general_available": services.general_available(
+                        self.membership.household_id, timezone.localdate()
+                    ),
                     "income": income,
                     "pending_recurring_income": pending_income,
                     "projected_income": income + pending_income,
