@@ -38,7 +38,7 @@ export const appRoutes: Routes = [
       { path: 'recurring', title: 'Gastos recurrentes', loadComponent: () => import('./features/finance/recurring-page.component').then(m => m.RecurringPageComponent) },
       { path: 'cards', title: 'Tarjetas', loadComponent: () => import('./features/finance/cards-page.component').then(m => m.CardsPageComponent) },
       { path: 'categories', title: 'Categorías', loadComponent: () => import('./features/finance/categories-page.component').then((m) => m.CategoriesPageComponent) },
-      { path: 'households', title: 'Hogares', data: { title: 'Hogares', detail: 'La gestión de hogares se habilitará junto a autenticación e invitaciones.' }, loadComponent: () => import('./features/home/app-placeholder-page.component').then((m) => m.AppPlaceholderPageComponent) },
+      { path: 'households', title: 'Hogares', loadComponent: () => import('./features/home/households-page.component').then((m) => m.HouseholdsPageComponent) },
       { path: 'settings', title: 'Configuración', data: { title: 'Configuración', detail: 'Las preferencias estarán disponibles al conectar la sesión.' }, loadComponent: () => import('./features/home/app-placeholder-page.component').then((m) => m.AppPlaceholderPageComponent) },
       { path: 'dashboard', pathMatch: 'full', redirectTo: '' },
       { path: '', pathMatch: 'full', title: 'Panel', loadComponent: () => import('./features/home/dashboard-page.component').then((m) => m.DashboardPageComponent) },

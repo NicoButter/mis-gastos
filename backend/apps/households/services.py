@@ -3,9 +3,10 @@ from __future__ import annotations
 from uuid import UUID
 
 from django.contrib.auth.models import AnonymousUser
+from django.db import connection, transaction
 from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationError
 
-from .models import HouseholdMembership
+from .models import Household, HouseholdDeletionEvent, HouseholdMembership
 
 
 def resolve_active_membership(user, household_id: str | UUID) -> HouseholdMembership:
@@ -46,3 +47,22 @@ ROLE_PERMISSIONS = {
 def require_household_permission(membership: HouseholdMembership, permission: str) -> None:
     if permission not in ROLE_PERMISSIONS.get(membership.role, set()):
         raise PermissionDenied("No tiene permiso para esta operación.")
+
+
+@transaction.atomic
+def delete_household(user, household_id, confirmation):
+    household = Household.objects.select_for_update().filter(pk=household_id).first()
+    if household is None:
+        raise NotFound("Hogar no encontrado.")
+    membership = resolve_active_membership(user, household_id)
+    if membership.role != HouseholdMembership.Role.OWNER:
+        raise PermissionDenied("Solo el titular puede eliminar el hogar.")
+    if confirmation != household.name:
+        raise ValidationError({"name": "El nombre no coincide exactamente con el hogar."})
+
+    event = HouseholdDeletionEvent.objects.create(household_id=household.pk, actor=user)
+    # The household trigger removes only this household's protected data.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT set_config('gastio.deletion_event', %s, true)", [str(event.pk)])
+        cursor.execute("DELETE FROM households_household WHERE id = %s", [household.pk])
+        cursor.execute("SELECT set_config('gastio.deletion_event', '', true)")

@@ -7,6 +7,7 @@ from apps.accounts.views import (
     AuthConfigurationView,
     CsrfView,
     HouseholdCreateView,
+    HouseholdDeleteView,
     MeView,
     SessionLogoutView,
 )
@@ -21,6 +22,11 @@ urlpatterns = [
     path("api/v1/auth/me/", MeView.as_view(), name="auth-me"),
     path("api/v1/auth/logout/", SessionLogoutView.as_view(), name="auth-logout"),
     path("api/v1/households/", HouseholdCreateView.as_view(), name="household-create"),
+    path(
+        "api/v1/households/<uuid:household_id>/delete/",
+        HouseholdDeleteView.as_view(),
+        name="household-delete",
+    ),
     path(
         "api/v1/auth/active-household/",
         ActiveHouseholdView.as_view(),

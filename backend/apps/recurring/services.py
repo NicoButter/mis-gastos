@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import Prefetch
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.categories.models import Category
 from apps.credit_cards.services import month_day
@@ -55,7 +55,8 @@ def generate(membership, rule):
 
 @transaction.atomic
 def ensure_occurrences(user, household_id):
-    Household.objects.select_for_update().get(pk=household_id)
+    if not Household.objects.select_for_update().filter(pk=household_id).exists():
+        raise NotFound("Hogar no encontrado.")
     membership = resolve_active_membership(user, household_id)
     authorize(membership)
     for rule in RecurringExpense.objects.filter(household_id=household_id, status="active"):

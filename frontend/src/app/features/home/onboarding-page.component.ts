@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../core/auth.service';
 
@@ -11,6 +11,7 @@ import { AuthService } from '../../core/auth.service';
       <section class="w-full max-w-lg rounded-3xl bg-white p-8 shadow-xl dark:bg-slate-900">
         <p class="text-sm font-bold uppercase tracking-[.16em] text-brand-700 dark:text-teal-300">Primer paso</p>
         <h1 class="mt-3 text-3xl font-black">Creá tu primer hogar</h1>
+        @if (deleted) { <p class="notice-success" role="status">Hogar eliminado definitivamente.</p> }
         <p class="mt-4 text-slate-600 dark:text-slate-300">No creamos hogares automáticamente. Elegí un nombre para comenzar.</p>
         <form class="mt-7 space-y-4" (ngSubmit)="submit()">
           <label class="block font-semibold" for="household-name">Nombre del hogar</label>
@@ -36,6 +37,7 @@ export class OnboardingPageComponent {
   protected name = '';
   protected acceptTerms = false;
   private readonly router = inject(Router);
+  protected readonly deleted = inject(ActivatedRoute).snapshot.queryParamMap.get('deleted') === '1';
 
   protected async submit(): Promise<void> {
     const termsVersion = this.auth.termsVersion();

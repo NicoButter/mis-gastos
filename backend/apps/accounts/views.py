@@ -17,11 +17,12 @@ from rest_framework.views import APIView
 
 from apps.categories.services import seed_categories
 from apps.households.models import Household, HouseholdMembership
-from apps.households.services import resolve_active_membership
+from apps.households.services import delete_household, resolve_active_membership
 
 from .serializers import (
     AuthConfigurationOutput,
     CsrfOutput,
+    HouseholdDeleteInput,
     HouseholdInput,
     HouseholdSelectionInput,
     SelectionOutput,
@@ -152,6 +153,19 @@ class HouseholdCreateView(APIView):
         )
 
 
+class HouseholdDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=HouseholdDeleteInput, responses={204: None})
+    def post(self, request, household_id):
+        serializer = HouseholdDeleteInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        delete_household(request.user, household_id, serializer.validated_data["name"])
+        if request.session.get("active_household_id") == str(household_id):
+            request.session.pop("active_household_id", None)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class SessionLogoutView(APIView):
     """POST-only logout; SessionAuthentication enforces Django CSRF checks."""
 
@@ -173,7 +187,9 @@ class AuthConfigurationView(APIView):
 
     @extend_schema(responses=AuthConfigurationOutput)
     def get(self, request):
-        return Response({
-            "googleLoginEnabled": settings.GOOGLE_OAUTH_CONFIGURED,
-            "termsVersion": settings.GASTIO_TERMS_VERSION or None,
-        })
+        return Response(
+            {
+                "googleLoginEnabled": settings.GOOGLE_OAUTH_CONFIGURED,
+                "termsVersion": settings.GASTIO_TERMS_VERSION or None,
+            }
+        )

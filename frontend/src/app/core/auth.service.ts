@@ -132,6 +132,13 @@ export class AuthService {
     this.activeHousehold.set(response.activeHousehold);
   }
 
+  async deleteHousehold(householdId: string, name: string): Promise<void> {
+    await firstValueFrom(this.http.get(this.csrfEndpoint));
+    await firstValueFrom(this.http.post(`${this.householdsEndpoint}${householdId}/delete/`, { name }));
+    this.households.update(items => items.filter(item => item.id !== householdId));
+    if (this.activeHousehold()?.id === householdId) this.activeHousehold.set(null);
+  }
+
   private applySession(session: SessionResponse): void {
     this.status.set('authenticated');
     this.currentUser.set(session.user);

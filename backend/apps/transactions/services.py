@@ -338,7 +338,8 @@ def write(user, household_id, key, action, data, pk=None):
         key = UUID(str(key))
     except (ValueError, TypeError) as exc:
         raise ValidationError({"Idempotency-Key": "Se requiere una clave UUID."}) from exc
-    Household.objects.select_for_update().get(pk=household_id)
+    if not Household.objects.select_for_update().filter(pk=household_id).exists():
+        raise NotFound("Hogar no encontrado.")
     membership = resolve_active_membership(user, household_id)
     membership = HouseholdMembership.objects.select_for_update().get(pk=membership.pk)
     if membership.status != "active":

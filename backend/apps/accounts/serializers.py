@@ -24,6 +24,10 @@ class HouseholdInput(serializers.Serializer):
         return attrs
 
 
+class HouseholdDeleteInput(serializers.Serializer):
+    name = serializers.CharField(max_length=120, trim_whitespace=False)
+
+
 class MembershipOutput(serializers.Serializer):
     id = serializers.UUIDField()
     name = serializers.CharField()

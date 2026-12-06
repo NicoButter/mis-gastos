@@ -7,7 +7,7 @@ from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -281,7 +281,12 @@ class SummaryView(TenantMixin, APIView):
     )
     @transaction.atomic
     def get(self, request):
-        Household.objects.select_for_update().get(pk=self.membership.household_id)
+        if (
+            not Household.objects.select_for_update()
+            .filter(pk=self.membership.household_id)
+            .exists()
+        ):
+            raise NotFound("Hogar no encontrado.")
         services.authorize(resolve_active_membership(request.user, self.membership.household_id))
         period = services.monthly_period(request.query_params.get("month"))
         raw, start, end = period
