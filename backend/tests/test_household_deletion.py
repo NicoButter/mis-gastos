@@ -133,12 +133,14 @@ def test_failure_rolls_back_all_financial_deletion(context):
     source = account(client)
     operation = post(client, "transactions", payload(home, source)).data
     with connection.cursor() as cursor:
-        cursor.execute("""
+        cursor.execute(
+            """
             CREATE FUNCTION test_reject_wallet_delete() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'forced failure' USING ERRCODE='23514'; END $$;
             CREATE TRIGGER test_reject_wallet_delete BEFORE DELETE ON wallets_financialaccount
             FOR EACH ROW EXECUTE FUNCTION test_reject_wallet_delete();
-        """)
+        """
+        )
     try:
         with pytest.raises(IntegrityError):
             delete(client, home, home.name)

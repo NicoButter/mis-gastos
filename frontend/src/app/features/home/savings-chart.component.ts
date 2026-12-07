@@ -27,7 +27,7 @@ Chart.register(BarController, BarElement, CategoryScale, LineController, LineEle
   `,
   styles: `
     .chart { margin-top:1rem; min-width:0; }.heading { display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; align-items:center; }h2 { font-weight:800; font-size:1rem; }p { font-size:.8rem; color:light-dark(#64748b,#94a3b8); margin:.4rem 0; }
-    .mode { display:flex; gap:.3rem; }.mode button { border:1px solid light-dark(#cbd5e1,#475569); border-radius:.6rem; min-height:44px; padding:.45rem .8rem; font-size:.85rem; font-weight:700; }.mode button[aria-pressed="true"] { color:light-dark(#0f766e,#5eead4); border-color:#0d9488; }
+    .mode { display:flex; flex-wrap:wrap; gap:.3rem; }.mode button { border:1px solid light-dark(#cbd5e1,#475569); border-radius:.6rem; min-height:44px; padding:.45rem .8rem; font-size:.85rem; font-weight:700; }.mode button[aria-pressed="true"] { color:light-dark(#0f766e,#5eead4); border-color:#0d9488; }
     .canvas { position:relative; height:280px; margin-top:1rem; }summary { cursor:pointer; font-weight:700; font-size:.85rem; margin-top:.8rem; }
     @media(max-width:420px) { .canvas { height:230px; } }
   `,

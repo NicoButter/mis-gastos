@@ -2,6 +2,7 @@
 
 Input is a normalized JSON snapshot. No Gastio ORM model or production table is changed.
 """
+
 # SQL DDL/query literals are kept as clauses, so long embedded lines are intentional.
 # ruff: noqa: E501
 
@@ -609,8 +610,11 @@ def load_target(conn, result, fail_after=None):
                     f"SELECT household_id,currency,is_active FROM {SCHEMA}.source_account WHERE id=%s",
                     (aid,),
                 ).fetchone()
-                expected = (uuid.UUID(account["household_id"]), account.get("currency", "ARS"),
-                            account.get("is_active", True))
+                expected = (
+                    uuid.UUID(account["household_id"]),
+                    account.get("currency", "ARS"),
+                    account.get("is_active", True),
+                )
                 if current != expected:
                     raise ValueError("IDEMPOTENCY_SOURCE_ACCOUNT_MISMATCH")
         for cid, category in sorted(result["categories"].items()):
@@ -624,8 +628,11 @@ def load_target(conn, result, fail_after=None):
                     f"SELECT household_id,operation_type,is_active FROM {SCHEMA}.source_category WHERE id=%s",
                     (cid,),
                 ).fetchone()
-                expected = (uuid.UUID(category["household_id"]), category["type"],
-                            category.get("is_active", True))
+                expected = (
+                    uuid.UUID(category["household_id"]),
+                    category["type"],
+                    category.get("is_active", True),
+                )
                 if current != expected:
                     raise ValueError("IDEMPOTENCY_SOURCE_CATEGORY_MISMATCH")
         for op in result["source_operations"]:
@@ -664,9 +671,15 @@ def load_target(conn, result, fail_after=None):
                         FROM {SCHEMA}.source_audit_event WHERE id=%s""",
                     (event["id"],),
                 ).fetchone()
-                expected = (uuid.UUID(event["household_id"]), uuid.UUID(event["operation_id"]),
-                            uuid.UUID(event["actor_id"]) if event.get("actor_id") else None,
-                            event["action"], event["before"], event["after"], event["recorded_at"])
+                expected = (
+                    uuid.UUID(event["household_id"]),
+                    uuid.UUID(event["operation_id"]),
+                    uuid.UUID(event["actor_id"]) if event.get("actor_id") else None,
+                    event["action"],
+                    event["before"],
+                    event["after"],
+                    event["recorded_at"],
+                )
                 if current != expected:
                     raise ValueError("IDEMPOTENCY_SOURCE_AUDIT_MISMATCH")
         for aid, account in sorted(result["accounts"].items()):
@@ -725,10 +738,15 @@ def load_target(conn, result, fail_after=None):
                     (entry["id"],),
                 ).fetchone()
                 expected = (
-                    uuid.UUID(entry["household_id"]), uuid.UUID(entry["source_operation_id"]),
-                    entry["source_revision"], entry["purpose"],
-                    uuid.UUID(entry["source_audit_event_id"]), entry["effective_date"],
-                    entry["recorded_at"], entry["currency"], entry["operation_type"],
+                    uuid.UUID(entry["household_id"]),
+                    uuid.UUID(entry["source_operation_id"]),
+                    entry["source_revision"],
+                    entry["purpose"],
+                    uuid.UUID(entry["source_audit_event_id"]),
+                    entry["effective_date"],
+                    entry["recorded_at"],
+                    entry["currency"],
+                    entry["operation_type"],
                     uuid.UUID(entry["category_id"]) if entry["category_id"] else None,
                 )
                 if current != expected:
@@ -901,8 +919,11 @@ def historical_source_metrics(source, cutoff):
 def reconcile_historical_cuts(source, conn):
     """Compare snapshots at each audit timestamp to journal state by recorded_at."""
     cutoffs = sorted(
-        {as_time(event["created_at"]) for op in source["operations"]
-         for event in op.get("audit_events", [])}
+        {
+            as_time(event["created_at"])
+            for op in source["operations"]
+            for event in op.get("audit_events", [])
+        }
     )
     failures = []
     for cutoff in cutoffs:
@@ -921,7 +942,16 @@ def reconcile_historical_cuts(source, conn):
                          p.category_id,to_char(p.effective_date,'YYYY-MM')""",
             (cutoff,),
         ).fetchall()
-        for kind, home, account_kind, account_id, category_id, month, debit_delta, credit_delta in rows:
+        for (
+            kind,
+            home,
+            account_kind,
+            account_id,
+            category_id,
+            month,
+            debit_delta,
+            credit_delta,
+        ) in rows:
             debit_delta, credit_delta = Decimal(debit_delta or 0), Decimal(credit_delta or 0)
             if account_kind == "asset" and account_id:
                 actual[("balance", home, account_id, "")] += debit_delta
@@ -945,12 +975,19 @@ def reconcile_historical_cuts(source, conn):
         for key in keys:
             if expected.get(key, Decimal(0)) != actual.get(key, Decimal(0)):
                 cutoff_hash = hashlib.sha256(cutoff.isoformat().encode()).hexdigest()[:12]
-                fp = hashlib.sha256(
-                    "|".join(map(str, (cutoff_hash, *key))).encode()
-                ).hexdigest()[:12]
-                failures.append({"metric": key[0], "dimension_hash": fp,
-                                 "cutoff_hash": cutoff_hash,
-                                 "difference": str(actual.get(key, Decimal(0))-expected.get(key, Decimal(0)))})
+                fp = hashlib.sha256("|".join(map(str, (cutoff_hash, *key))).encode()).hexdigest()[
+                    :12
+                ]
+                failures.append(
+                    {
+                        "metric": key[0],
+                        "dimension_hash": fp,
+                        "cutoff_hash": cutoff_hash,
+                        "difference": str(
+                            actual.get(key, Decimal(0)) - expected.get(key, Decimal(0))
+                        ),
+                    }
+                )
     return cutoffs, failures
 
 
@@ -997,8 +1034,12 @@ def run(snapshot_path, output_path, dsn, reset=False, fail_after=None):
                     op.get("status") == "voided" for op in source["operations"]
                 ),
                 "revisions": sum(
-                    len({int(e.get("after", {}).get("revision", 0))
-                         for e in o.get("audit_events", [])})
+                    len(
+                        {
+                            int(e.get("after", {}).get("revision", 0))
+                            for e in o.get("audit_events", [])
+                        }
+                    )
                     for o in source["operations"]
                 ),
                 "audit_events": sum(len(o.get("audit_events", [])) for o in source["operations"]),

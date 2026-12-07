@@ -113,9 +113,7 @@ def test_onboarding_requires_and_persists_the_active_terms_version():
     client.force_authenticate(user)
 
     missing = client.post("/api/v1/households/", {"name": "Mi hogar"})
-    wrong = client.post(
-        "/api/v1/households/", {"name": "Mi hogar", "termsVersion": "0.1"}
-    )
+    wrong = client.post("/api/v1/households/", {"name": "Mi hogar", "termsVersion": "0.1"})
 
     assert missing.status_code == 400
     assert wrong.status_code == 400

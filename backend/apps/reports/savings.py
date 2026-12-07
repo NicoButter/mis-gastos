@@ -70,9 +70,9 @@ def savings_report(household_id, filters, today):
             "effective_savings": savings_variation(
                 previous["effective_savings"], current["effective_savings"], savings=True
             ),
-            "savings_rate_difference_pp": curr_rate - prev_rate
-            if prev_rate is not None and curr_rate is not None
-            else None,
+            "savings_rate_difference_pp": (
+                curr_rate - prev_rate if prev_rate is not None and curr_rate is not None else None
+            ),
         }
     income = sum((row["effective_income"] for row in monthly), ZERO)
     outflows = sum((row["effective_outflows"] for row in monthly), ZERO)

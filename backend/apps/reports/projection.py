@@ -118,9 +118,7 @@ def projection_report(household_id, today, horizon):
             pending = (
                 None
                 if applicable is None
-                else ZERO
-                if settled
-                else max(applicable - received, ZERO)
+                else ZERO if settled else max(applicable - received, ZERO)
             )
             projected += pending or ZERO
             sources.append(
@@ -166,9 +164,9 @@ def projection_report(household_id, today, horizon):
             "pending_beyond_horizon": any(date >= end_exclusive for date in all_due),
             "pending_purchase_count": len(purchases),
             "next_month_commitments": monthly[0]["pending_installments"],
-            "highest_commitment_month": highest["month"]
-            if highest and highest["pending_installments"] > 0
-            else None,
+            "highest_commitment_month": (
+                highest["month"] if highest and highest["pending_installments"] > 0 else None
+            ),
             "last_pending_due_date": max(all_due, default=None),
             "months_with_commitments": sum(month["installment_count"] > 0 for month in monthly),
         },

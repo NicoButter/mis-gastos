@@ -35,7 +35,7 @@ test('six installments and account payment without duplicate expense', async ({ 
   await page.screenshot({ path: testInfo.outputPath('cards.png'), fullPage: true });
   await page.goto('/app');
   await page.getByLabel('Mes', { exact: true }).fill('2026-02');
-  await expect(page.getByText('Pendiente total: $ 83,33')).toBeVisible();
-  await expect(page.getByText('Vence 2026-03-10')).toBeVisible();
-  await expect(page.locator('article').filter({ hasText: 'Gastos del mes' })).toContainText('$ 16,67');
+  const purchase = page.getByTestId('installment-purchase').filter({ hasText: 'Heladera seis cuotas' });
+  await expect(purchase).toContainText('Total pendiente$ 83,33');
+  await expect(page.getByTestId('monthly-expense').locator('.kpi-amount')).toHaveText('$ 16,67');
 });

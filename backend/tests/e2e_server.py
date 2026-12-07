@@ -35,7 +35,8 @@ old = setup_databases(verbosity=0, interactive=False)
 server = None
 server_thread = None
 try:
-    for name in ["desktop", "mobile360", "mobile390"]:
+    projects = ["desktop", "mobile360", "mobile390"]
+    for name in projects + [f"{project}-deletion" for project in projects]:
         user = User.objects.create_user(f"{name}@e2e.invalid")
         household = Household.objects.create(name=f"E2E {name}")
         HouseholdMembership.objects.create(user=user, household=household, role="owner")

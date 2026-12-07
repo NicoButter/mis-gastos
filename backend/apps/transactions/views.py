@@ -4,7 +4,12 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -251,6 +256,16 @@ class TransferView(TenantMixin, APIView):
 
 
 class CurrentIncomeView(TenantMixin, APIView):
+    @extend_schema(
+        responses=inline_serializer(
+            name="CurrentIncomeOutput",
+            fields={
+                "month": serializers.CharField(),
+                "date": serializers.DateField(),
+                "accounts": AccountOutput(many=True),
+            },
+        )
+    )
     def get(self, request):
         today = timezone.localdate()
         period = services.monthly_period(today.strftime("%Y-%m"))

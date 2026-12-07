@@ -3,6 +3,7 @@
 Use a PostgreSQL role with SELECT-only grants. Output contains financial values and
 UUIDs, so write it outside the repository and protect/delete it after validation.
 """
+
 # SQL statements are kept as table/column clauses for reviewability.
 # ruff: noqa: E501
 
