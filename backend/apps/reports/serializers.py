@@ -1,0 +1,101 @@
+from rest_framework import serializers
+
+PERIODS = (
+    "current_month",
+    "previous_month",
+    "last_3_months",
+    "last_6_months",
+    "last_12_months",
+    "current_year",
+    "custom",
+)
+MAX_RANGE_DAYS = 731
+MAX_CATEGORIES = 50
+
+
+class ReportFilters(serializers.Serializer):
+    period = serializers.ChoiceField(choices=PERIODS, default="current_month")
+    start = serializers.DateField(required=False, help_text="Primer día inclusive (custom).")
+    end = serializers.DateField(required=False, help_text="Último día inclusive (custom).")
+    category_id = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        max_length=MAX_CATEGORIES,
+        help_text="Repetí category_id para filtrar por varias categorías de gasto del hogar.",
+    )
+
+    def validate(self, attrs):
+        start, end = attrs.get("start"), attrs.get("end")
+        if attrs["period"] == "custom":
+            if start is None or end is None or end < start:
+                raise serializers.ValidationError("Indicá un rango válido con start y end.")
+            if (end - start).days >= MAX_RANGE_DAYS:
+                raise serializers.ValidationError(f"El rango admite hasta {MAX_RANGE_DAYS} días.")
+        elif start is not None or end is not None:
+            raise serializers.ValidationError("Usá period=custom para indicar fechas.")
+        return attrs
+
+
+class MoneyField(serializers.DecimalField):
+    def __init__(self):
+        super().__init__(max_digits=28, decimal_places=2, coerce_to_string=True)
+
+
+class PercentageField(serializers.DecimalField):
+    def __init__(self):
+        super().__init__(max_digits=32, decimal_places=2, coerce_to_string=True, allow_null=True)
+
+
+class PeriodTotals(serializers.Serializer):
+    effective_income = MoneyField()
+    everyday_expenses = MoneyField()
+    installments_due = MoneyField()
+    total_expenses = MoneyField()
+    result = MoneyField()
+    margin_percent = PercentageField()
+    expense_count = serializers.IntegerField(help_text="Cantidad de gastos cotidianos.")
+    average_everyday_expense = MoneyField()
+
+
+class MonthlyTotals(PeriodTotals):
+    month = serializers.CharField()
+    is_partial = serializers.BooleanField(help_text="Mes en curso o recortado por el rango.")
+
+
+class CategoryMonth(serializers.Serializer):
+    month = serializers.CharField()
+    amount = MoneyField()
+    count = serializers.IntegerField()
+    average = MoneyField()
+
+
+class CategoryTotals(serializers.Serializer):
+    """Los importes y conteos incluyen gastos cotidianos y cuotas por vencimiento."""
+
+    category_id = serializers.UUIDField(allow_null=True)
+    name = serializers.CharField()
+    amount = MoneyField()
+    percent_of_expenses = PercentageField()
+    count = serializers.IntegerField()
+    average = MoneyField()
+    monthly = CategoryMonth(many=True)
+
+
+class FundsFlow(serializers.Serializer):
+    effective_income = MoneyField()
+    everyday_expenses = MoneyField()
+    installment_payments = MoneyField()
+    opening_balances = MoneyField()
+    net = MoneyField()
+
+
+class ReportOutput(serializers.Serializer):
+    period = serializers.ChoiceField(choices=PERIODS)
+    start = serializers.DateField()
+    end = serializers.DateField()
+    as_of = serializers.DateField()
+    currency = serializers.CharField()
+    totals = PeriodTotals()
+    monthly = MonthlyTotals(many=True)
+    categories = CategoryTotals(many=True)
+    funds_flow = FundsFlow()
