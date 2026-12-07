@@ -9,7 +9,15 @@ from apps.households.services import require_household_permission
 from apps.transactions.views import FinancialPagination, TenantMixin
 
 from .history import history_querysets, history_results, history_totals
-from .serializers import HistoryFilters, HistoryOutput, ReportFilters, ReportOutput
+from .savings import savings_report
+from .serializers import (
+    HistoryFilters,
+    HistoryOutput,
+    ReportFilters,
+    ReportOutput,
+    SavingsFilters,
+    SavingsOutput,
+)
 from .services import financial_report
 
 
@@ -149,3 +157,29 @@ class ReportExportView(TenantMixin, APIView):
         )
         response["Cache-Control"] = "private, no-store"
         return response
+
+
+class ReportSavingsView(TenantMixin, APIView):
+    @extend_schema(
+        parameters=[SavingsFilters],
+        responses=SavingsOutput,
+        description=(
+            "Ahorro efectivo del hogar, con promedio de meses completos y conteos que incluyen "
+            "meses parciales. Los fondos y el disponible son actuales, al corte indicado."
+        ),
+    )
+    def get(self, request):
+        require_household_permission(self.membership, "reports.view")
+        query = request.query_params
+        allowed = set(SavingsFilters().fields)
+        if set(query) - allowed or any(len(query.getlist(key)) != 1 for key in query):
+            raise ValidationError({"parameters": "Parámetros de ahorro inválidos o repetidos."})
+        serializer = SavingsFilters(data=query)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            SavingsOutput(
+                savings_report(
+                    self.membership.household_id, serializer.validated_data, timezone.localdate()
+                )
+            ).data
+        )

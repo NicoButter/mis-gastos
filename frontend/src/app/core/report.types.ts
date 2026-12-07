@@ -58,3 +58,27 @@ export interface HistoryResponse {
   summary: { count: number; expense_count: number; installment_count: number; amount: string; everyday_expenses: string; installments_due: string; average_everyday_expense: string };
   count: number; next: string | null; previous: string | null; results: HistoryRow[];
 }
+
+export interface SavingsMonth {
+  month: string; is_partial: boolean; effective_income: string; everyday_expenses: string;
+  installment_payments: string; effective_outflows: string; effective_savings: string;
+  savings_rate_percent: string | null; cumulative_savings: string; financial_result: string;
+}
+export interface SavingsVariation { difference: string; percent: string | null; }
+export interface SavingsReport {
+  period: ReportPeriod; start: string; end: string; as_of: string; currency: string;
+  totals: {
+    effective_income: string; effective_outflows: string; financial_result: string;
+    effective_savings: string; savings_rate_percent: string | null; average_monthly_savings: string | null;
+    positive_months: number; negative_months: number; neutral_months: number;
+    complete_months: number; partial_months: number; best_complete_month: SavingsMonth | null;
+    worst_complete_month: SavingsMonth | null;
+  };
+  monthly: SavingsMonth[];
+  comparison: {
+    previous_month: string; current_month: string; effective_income: SavingsVariation;
+    effective_outflows: SavingsVariation; effective_savings: SavingsVariation;
+    savings_rate_difference_pp: string | null;
+  } | null;
+  current_funds: { as_of: string; accumulated_funds: string; pending_current_month: string; pending_overdue: string; spendable: string };
+}

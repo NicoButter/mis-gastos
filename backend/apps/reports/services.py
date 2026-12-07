@@ -59,7 +59,7 @@ def financial_totals(activity):
     }
 
 
-def financial_report(household_id, filters, today):
+def financial_report(household_id, filters, today, *, include_activity=False):
     start, end = report_dates(filters, today)
     category_ids = set(filters.get("category_id", ()))
     if category_ids and Category.objects.filter(
@@ -130,7 +130,7 @@ def financial_report(household_id, filters, today):
     for entry in activity.values():
         combined.update(entry)
     totals = financial_totals(combined)
-    return {
+    report = {
         "period": filters["period"],
         "start": start,
         "end": end,
@@ -157,6 +157,9 @@ def financial_report(household_id, filters, today):
             - combined["card_payment"],
         },
     }
+    if include_activity:
+        report["_activity"] = activity
+    return report
 
 
 def category_totals(categories, months, expenses):

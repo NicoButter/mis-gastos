@@ -7,9 +7,10 @@ import { ReportPeriod, ReportSummary } from '../../core/report.types';
 import { ReportChartsComponent } from './report-charts.component';
 import { CategoryReportComponent } from './category-report.component';
 import { HistoryReportComponent } from './history-report.component';
+import { SavingsReportComponent } from './savings-report.component';
 
 @Component({
-  imports: [FormsModule, ReportChartsComponent, CategoryReportComponent, HistoryReportComponent],
+  imports: [FormsModule, ReportChartsComponent, CategoryReportComponent, HistoryReportComponent, SavingsReportComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="reports">
@@ -39,6 +40,7 @@ import { HistoryReportComponent } from './history-report.component';
           <button type="button" [class.active]="view() === 'summary'" [attr.aria-current]="view() === 'summary' ? 'page' : null" (click)="view.set('summary')">Resumen general</button>
           <button type="button" [class.active]="view() === 'category'" [attr.aria-current]="view() === 'category' ? 'page' : null" (click)="view.set('category')">Por categoría</button>
           <button type="button" [class.active]="view() === 'history'" [attr.aria-current]="view() === 'history' ? 'page' : null" (click)="showHistory()">Historial</button>
+          <button type="button" [class.active]="view() === 'savings'" [attr.aria-current]="view() === 'savings' ? 'page' : null" (click)="view.set('savings')">Ahorro</button>
         </nav>
       }
       @if (!canView()) {
@@ -90,6 +92,9 @@ import { HistoryReportComponent } from './history-report.component';
             <gst-category-report [report]="data" (openHistory)="showHistory($event)" />
           }
         }
+        @if (view() === 'savings') {
+          <gst-savings-report [filters]="savingsFilters()" />
+        }
         @if (view() === 'history') {
           <gst-history-report [report]="report()" [initialCategory]="historyCategory()" />
         }
@@ -125,7 +130,8 @@ import { HistoryReportComponent } from './history-report.component';
 export class ReportsPageComponent implements OnDestroy {
   protected readonly auth = inject(AuthService);
   private readonly finance = inject(FinanceService);
-  readonly view = signal<'summary' | 'category' | 'history'>('summary');
+  readonly view = signal<'summary' | 'category' | 'history' | 'savings'>('summary');
+  readonly savingsFilters = signal<Record<string, string> | null>(null);
   readonly historyCategory = signal<string | null>(null);
   readonly period = signal<ReportPeriod>('last_6_months');
   readonly report = signal<ReportSummary | null>(null);
@@ -134,13 +140,22 @@ export class ReportsPageComponent implements OnDestroy {
   start = '';
   end = '';
   private requestId = 0;
+  private lastContext = '';
+  private lastView: 'summary' | 'category' | 'history' | 'savings' | null = null;
   private appliedCustom: { start: string; end: string } | null = null;
   readonly money = money;
 
   constructor() {
     effect(() => {
       const household = this.auth.activeHousehold();
-      this.finance.changed();
+      const context = JSON.stringify([household?.id, household?.role, this.finance.changed(), this.period()]);
+      const view = this.view();
+      const sameContext = context === this.lastContext;
+      const previousView = this.lastView;
+      this.lastContext = context;
+      this.lastView = view;
+      if (sameContext && previousView !== 'savings' && view !== 'savings') return;
+      this.savingsFilters.set(null);
       this.requestId++;
       this.report.set(null);
       this.error.set('');
@@ -167,6 +182,7 @@ export class ReportsPageComponent implements OnDestroy {
     this.error.set('');
     this.loading.set(false);
     this.appliedCustom = null;
+    this.savingsFilters.set(null);
     this.period.set(period);
     // The effect observes the selected period and starts the new request.
   }
@@ -189,6 +205,10 @@ export class ReportsPageComponent implements OnDestroy {
         return;
       }
       Object.assign(filters, this.appliedCustom);
+    }
+    if (this.view() === 'savings') {
+      this.savingsFilters.set(filters);
+      return;
     }
     const request = ++this.requestId;
     this.loading.set(true);

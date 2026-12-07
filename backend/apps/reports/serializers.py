@@ -182,3 +182,76 @@ class HistoryOutput(serializers.Serializer):
     next = serializers.URLField(allow_null=True)
     previous = serializers.URLField(allow_null=True)
     results = HistoryRow(many=True)
+
+
+class SavingsFilters(ReportFilters):
+    category_id = None
+
+
+class SavingsMonth(serializers.Serializer):
+    month = serializers.CharField()
+    is_partial = serializers.BooleanField()
+    effective_income = MoneyField()
+    everyday_expenses = MoneyField()
+    installment_payments = MoneyField()
+    effective_outflows = MoneyField()
+    effective_savings = MoneyField()
+    savings_rate_percent = PercentageField()
+    cumulative_savings = MoneyField()
+    financial_result = MoneyField()
+
+
+class SavingsVariation(serializers.Serializer):
+    difference = MoneyField()
+    percent = PercentageField()
+
+
+class SavingsComparison(serializers.Serializer):
+    previous_month = serializers.CharField()
+    current_month = serializers.CharField()
+    effective_income = SavingsVariation()
+    effective_outflows = SavingsVariation()
+    effective_savings = SavingsVariation()
+    savings_rate_difference_pp = PercentageField()
+
+
+class SavingsTotals(serializers.Serializer):
+    effective_income = MoneyField()
+    effective_outflows = MoneyField()
+    financial_result = MoneyField()
+    effective_savings = MoneyField()
+    savings_rate_percent = PercentageField()
+    average_monthly_savings = serializers.DecimalField(
+        max_digits=28,
+        decimal_places=2,
+        coerce_to_string=True,
+        allow_null=True,
+        help_text="Solo meses completos; null cuando no hay ninguno.",
+    )
+    positive_months = serializers.IntegerField()
+    negative_months = serializers.IntegerField()
+    neutral_months = serializers.IntegerField()
+    complete_months = serializers.IntegerField()
+    partial_months = serializers.IntegerField()
+    best_complete_month = SavingsMonth(allow_null=True)
+    worst_complete_month = SavingsMonth(allow_null=True)
+
+
+class CurrentFunds(serializers.Serializer):
+    as_of = serializers.DateField()
+    accumulated_funds = MoneyField()
+    pending_current_month = MoneyField()
+    pending_overdue = MoneyField()
+    spendable = MoneyField()
+
+
+class SavingsOutput(serializers.Serializer):
+    period = serializers.ChoiceField(choices=PERIODS)
+    start = serializers.DateField()
+    end = serializers.DateField()
+    as_of = serializers.DateField()
+    currency = serializers.CharField()
+    totals = SavingsTotals()
+    monthly = SavingsMonth(many=True)
+    comparison = SavingsComparison(allow_null=True)
+    current_funds = CurrentFunds()
