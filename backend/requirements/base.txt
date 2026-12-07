@@ -6,3 +6,4 @@ django-cors-headers>=4.7,<5
 psycopg[binary]>=3.2,<4
 celery[redis]>=5.5,<6
 django-allauth[socialaccount]>=65.19.3,<66
+openpyxl>=3.1.5,<3.2

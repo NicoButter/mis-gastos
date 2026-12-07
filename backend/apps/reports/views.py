@@ -1,5 +1,7 @@
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -50,26 +52,7 @@ class ReportHistoryView(TenantMixin, APIView):
     )
     def get(self, request):
         require_household_permission(self.membership, "reports.view")
-        query = request.query_params
-        allowed = set(HistoryFilters().fields)
-        unknown = set(query) - allowed
-        if unknown:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError(
-                {"parameters": f"Parámetros desconocidos: {', '.join(sorted(unknown))}"}
-            )
-        repeated = [key for key in query if key != "category_id" and len(query.getlist(key)) != 1]
-        if repeated:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError({"parameters": "Los filtros individuales no pueden repetirse."})
-        params = {key: query[key] for key in query if key != "category_id"}
-        if "category_id" in query:
-            params["category_id"] = query.getlist("category_id")
-        serializer = HistoryFilters(data=params)
-        serializer.is_valid(raise_exception=True)
-        filters = serializer.validated_data
+        filters = history_filter_params(request.query_params)
         today = timezone.localdate()
         start, end, expenses, due = history_querysets(self.membership.household_id, filters, today)
         summary = history_totals(expenses, due)
@@ -92,3 +75,77 @@ class ReportHistoryView(TenantMixin, APIView):
                 }
             ).data
         )
+
+
+def history_filter_params(query):
+    allowed = set(HistoryFilters().fields)
+    unknown = set(query) - allowed
+    if unknown:
+        raise ValidationError(
+            {"parameters": f"Parámetros desconocidos: {', '.join(sorted(unknown))}"}
+        )
+    repeated = [key for key in query if key != "category_id" and len(query.getlist(key)) != 1]
+    if repeated:
+        raise ValidationError({"parameters": "Los filtros individuales no pueden repetirse."})
+    params = {key: query[key] for key in query if key != "category_id"}
+    if "category_id" in query:
+        params["category_id"] = query.getlist("category_id")
+    serializer = HistoryFilters(data=params)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+class ReportExportView(TenantMixin, APIView):
+    @extend_schema(
+        parameters=[
+            HistoryFilters,
+            OpenApiParameter(
+                "file_format",
+                str,
+                enum=["csv", "xlsx"],
+                required=True,
+                description="Formato de descarga. Máximo 10.000 registros.",
+            ),
+        ],
+        responses={200: OpenApiTypes.BINARY},
+        description="Exporta todos los resultados. page y page_size se validan y se ignoran.",
+    )
+    def get(self, request):
+        from django.http import HttpResponse
+
+        from .export import csv_file, export_rows, xlsx_file
+
+        require_household_permission(self.membership, "reports.view")
+        query = request.query_params.copy()
+        formats = query.getlist("file_format")
+        if len(formats) != 1 or formats[0] not in {"csv", "xlsx"}:
+            raise ValidationError({"file_format": "Elegí csv o xlsx."})
+        del query["file_format"]
+        filters = history_filter_params(query)
+        now = timezone.localtime()
+        start, end, expenses, due = history_querysets(
+            self.membership.household_id, filters, now.date()
+        )
+        rows = export_rows(expenses, due, filters["ordering"])
+        selected_filters = {
+            key: value for key, value in filters.items() if key not in {"page", "page_size"}
+        }
+        if formats[0] == "xlsx":
+            content = xlsx_file(
+                rows,
+                self.membership.household.name,
+                selected_filters,
+                start,
+                end,
+                now.replace(tzinfo=None),
+            )
+            content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        else:
+            content = csv_file(rows, now.date())
+            content_type = "text/csv; charset=utf-8"
+        response = HttpResponse(content, content_type=content_type)
+        response["Content-Disposition"] = (
+            f'attachment; filename="historial-{start}-{end}.{formats[0]}"'
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response

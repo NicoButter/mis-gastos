@@ -12,7 +12,7 @@ from apps.accounts.views import (
     SessionLogoutView,
 )
 from apps.households.views import HealthView
-from apps.reports.views import ReportHistoryView, ReportSummaryView
+from apps.reports.views import ReportExportView, ReportHistoryView, ReportSummaryView
 
 urlpatterns = [
     path("api/v1/", include("apps.transactions.urls")),
@@ -33,6 +33,7 @@ urlpatterns = [
         ActiveHouseholdView.as_view(),
         name="auth-active-household",
     ),
+    path("api/v1/reports/export/", ReportExportView.as_view(), name="report-export"),
     path("api/v1/reports/history/", ReportHistoryView.as_view(), name="report-history"),
     path("api/v1/reports/summary/", ReportSummaryView.as_view(), name="report-summary"),
     path("api/v1/health/", HealthView.as_view(), name="health"),
