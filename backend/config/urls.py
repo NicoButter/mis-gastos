@@ -15,6 +15,7 @@ from apps.households.views import HealthView
 from apps.reports.views import (
     ReportExportView,
     ReportHistoryView,
+    ReportProjectionView,
     ReportSavingsView,
     ReportSummaryView,
 )
@@ -40,6 +41,7 @@ urlpatterns = [
     ),
     path("api/v1/reports/export/", ReportExportView.as_view(), name="report-export"),
     path("api/v1/reports/history/", ReportHistoryView.as_view(), name="report-history"),
+    path("api/v1/reports/projection/", ReportProjectionView.as_view(), name="report-projection"),
     path("api/v1/reports/savings/", ReportSavingsView.as_view(), name="report-savings"),
     path("api/v1/reports/summary/", ReportSummaryView.as_view(), name="report-summary"),
     path("api/v1/health/", HealthView.as_view(), name="health"),

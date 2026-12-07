@@ -15,6 +15,17 @@ def savings_variation(previous, current, *, savings=False):
     }
 
 
+def current_funds(household_id, today, reserved_current, reserved_overdue):
+    funds = general_available(household_id, today)
+    return {
+        "as_of": today,
+        "accumulated_funds": funds,
+        "pending_current_month": reserved_current,
+        "pending_overdue": reserved_overdue,
+        "spendable": funds - reserved_current - reserved_overdue,
+    }
+
+
 def savings_report(household_id, filters, today):
     report = financial_report(household_id, filters, today, include_activity=True)
     monthly = []
@@ -79,7 +90,6 @@ def savings_report(household_id, filters, today):
             reserved_overdue += pending
         else:
             reserved_current += pending
-    funds = general_available(household_id, today)
     return {
         "period": report["period"],
         "start": report["start"],
@@ -109,11 +119,5 @@ def savings_report(household_id, filters, today):
         },
         "monthly": monthly,
         "comparison": comparison,
-        "current_funds": {
-            "as_of": today,
-            "accumulated_funds": funds,
-            "pending_current_month": reserved_current,
-            "pending_overdue": reserved_overdue,
-            "spendable": funds - reserved_current - reserved_overdue,
-        },
+        "current_funds": current_funds(household_id, today, reserved_current, reserved_overdue),
     }

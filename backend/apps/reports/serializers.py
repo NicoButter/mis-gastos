@@ -255,3 +255,67 @@ class SavingsOutput(serializers.Serializer):
     monthly = SavingsMonth(many=True)
     comparison = SavingsComparison(allow_null=True)
     current_funds = CurrentFunds()
+
+
+class ProjectionFilters(serializers.Serializer):
+    horizon = serializers.ChoiceField(choices=[3, 6, 12], default=12)
+
+
+class ProjectionIncomeSource(serializers.Serializer):
+    account_id = serializers.UUIDField()
+    name = serializers.CharField()
+    configured = serializers.BooleanField()
+    configured_amount = serializers.DecimalField(
+        max_digits=28, decimal_places=2, coerce_to_string=True, allow_null=True
+    )
+    reconciled_amount = MoneyField()
+    is_settled = serializers.BooleanField()
+    projected_income = serializers.DecimalField(
+        max_digits=28, decimal_places=2, coerce_to_string=True, allow_null=True
+    )
+
+
+class ProjectionMonth(serializers.Serializer):
+    month = serializers.CharField()
+    projected_income = MoneyField()
+    income_sources = ProjectionIncomeSource(many=True)
+    pending_installments = MoneyField()
+    installment_count = serializers.IntegerField()
+    purchase_count = serializers.IntegerField()
+    commitment_percent = PercentageField()
+    income_minus_installments = MoneyField()
+    exceeds_income = serializers.BooleanField()
+
+
+class ProjectionPurchase(serializers.Serializer):
+    purchase_id = serializers.UUIDField()
+    description = serializers.CharField()
+    pending_total = MoneyField()
+    pending_installments = serializers.IntegerField()
+    next_due_date = serializers.DateField()
+    next_due_amount = MoneyField()
+    last_due_date = serializers.DateField()
+
+
+class ProjectionTotals(serializers.Serializer):
+    projected_income = MoneyField()
+    horizon_pending_installments = MoneyField()
+    all_pending_installments = MoneyField()
+    pending_beyond_horizon = serializers.BooleanField()
+    pending_purchase_count = serializers.IntegerField()
+    next_month_commitments = MoneyField()
+    highest_commitment_month = serializers.CharField(allow_null=True)
+    last_pending_due_date = serializers.DateField(allow_null=True)
+    months_with_commitments = serializers.IntegerField()
+
+
+class ProjectionOutput(serializers.Serializer):
+    as_of = serializers.DateField()
+    start = serializers.DateField()
+    end = serializers.DateField()
+    horizon_months = serializers.IntegerField()
+    currency = serializers.CharField()
+    current_funds = CurrentFunds()
+    totals = ProjectionTotals()
+    monthly = ProjectionMonth(many=True)
+    purchases = ProjectionPurchase(many=True)

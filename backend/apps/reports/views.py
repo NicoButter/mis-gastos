@@ -9,10 +9,13 @@ from apps.households.services import require_household_permission
 from apps.transactions.views import FinancialPagination, TenantMixin
 
 from .history import history_querysets, history_results, history_totals
+from .projection import projection_report
 from .savings import savings_report
 from .serializers import (
     HistoryFilters,
     HistoryOutput,
+    ProjectionFilters,
+    ProjectionOutput,
     ReportFilters,
     ReportOutput,
     SavingsFilters,
@@ -180,6 +183,34 @@ class ReportSavingsView(TenantMixin, APIView):
             SavingsOutput(
                 savings_report(
                     self.membership.household_id, serializer.validated_data, timezone.localdate()
+                )
+            ).data
+        )
+
+
+class ReportProjectionView(TenantMixin, APIView):
+    @extend_schema(
+        parameters=[ProjectionFilters],
+        responses=ProjectionOutput,
+        description=(
+            "Horizonte desde el mes siguiente. Las cuentas activas usan la última vigencia "
+            "aplicable y descuentan la conciliación registrada. Las cuotas usan lo pendiente "
+            "al corte actual. Los fondos actuales excluyen ingresos previstos."
+        ),
+    )
+    def get(self, request):
+        require_household_permission(self.membership, "reports.view")
+        query = request.query_params
+        if set(query) - {"horizon"} or any(len(query.getlist(key)) != 1 for key in query):
+            raise ValidationError({"parameters": "Parámetros inválidos o repetidos."})
+        serializer = ProjectionFilters(data=query)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            ProjectionOutput(
+                projection_report(
+                    self.membership.household_id,
+                    timezone.localdate(),
+                    int(serializer.validated_data["horizon"]),
                 )
             ).data
         )
