@@ -19,20 +19,21 @@ import { validMonth } from '../../shared/period-selector.component';
       @if (draft.type !== 'transfer') {
         @if (quick()) {
           <label>Categoría<select class="form-input" name="category" aria-label="Categoría" [(ngModel)]="draft.category_id" required><option value="" disabled>Elegí una categoría</option>@for (category of filteredCategories(); track category.id) { <option [value]="category.id">{{ category.name }}</option> }</select></label>
-          @if (!loading() && filteredCategories().length === 0) { <p class="text-sm text-slate-500 -mt-3">Necesitás una categoría de gasto. <a routerLink="/app/categories" class="font-semibold text-brand-700 underline dark:text-teal-300">Crear categoría</a></p> }
+          @if (!loading() && filteredCategories().length === 0) { <p class="text-sm text-slate-500 -mt-3">Necesitás una categoría de {{ draft.type === 'income' ? 'ingreso' : 'gasto' }}. <a routerLink="/app/categories" class="font-semibold text-brand-700 underline dark:text-teal-300">Crear categoría</a></p> }
+          @else if (draft.type === 'income' && !loading()) { <a routerLink="/app/categories" class="justify-self-start text-sm font-semibold text-brand-700 underline dark:text-teal-300 -mt-3">Gestionar categorías</a> }
         } @else {
           <fieldset><legend class="mb-2">Categoría</legend><div class="flex flex-wrap gap-2">@for (category of filteredCategories(); track category.id) { <button type="button" class="min-h-11 rounded-full border px-4 py-2" [class.bg-brand-700]="draft.category_id === category.id" [class.text-white]="draft.category_id === category.id" [attr.aria-pressed]="draft.category_id === category.id" (click)="draft.category_id = category.id">{{ category.name }}</button> }</div></fieldset>
         }
       }
-      @if (!quick()) { <label>{{ draft.type === 'income' ? 'Cuenta de destino' : 'Cuenta de origen' }}<select class="form-input" name="account" [(ngModel)]="draft.account_id" [required]="draft.type !== 'expense'"><option value="">{{ draft.type === 'expense' ? 'Sin asignar' : 'Elegí una cuenta' }}</option>@for (account of accounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label> }
+      @if (!quick() || draft.type === 'income') { <label>{{ draft.type === 'income' ? 'Cuenta de destino' : 'Cuenta de origen' }}<select class="form-input" name="account" [(ngModel)]="draft.account_id" [required]="draft.type !== 'expense'"><option value="">{{ draft.type === 'expense' ? 'Sin asignar' : 'Elegí una cuenta' }}</option>@for (account of accounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label> }
       @if (draft.type === 'transfer') { <label>Cuenta de destino<select class="form-input" name="destination" [(ngModel)]="draft.destination_id" required><option value="">Elegí el destino</option>@for (account of accounts(); track account.id) { @if (account.id !== draft.account_id) { <option [value]="account.id">{{ account.name }}</option> } }</select></label> }
       @if (quick()) {
         <details class="quick-details rounded-xl border border-slate-200 dark:border-slate-700">
-          <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-3 text-sm"><span class="font-medium">Cuenta, fecha y nota</span><span class="text-slate-500 dark:text-slate-400">{{ draft.effective_date === today() ? 'Hoy' : displayDate(draft.effective_date) }} <span aria-hidden="true" class="details-chevron ml-1 inline-block">⌄</span></span></summary>
+          <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-3 text-sm"><span class="font-medium">{{ draft.type === 'income' ? 'Fecha y nota' : 'Cuenta, fecha y nota' }}</span><span class="text-slate-500 dark:text-slate-400">{{ draft.effective_date === today() ? 'Hoy' : displayDate(draft.effective_date) }} <span aria-hidden="true" class="details-chevron ml-1 inline-block">⌄</span></span></summary>
           <div class="grid gap-4 px-3 pb-4">
-            <label>Cuenta de origen<select class="form-input" name="account" [(ngModel)]="draft.account_id"><option value="">Sin asignar</option>@for (account of accounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label>
+            @if (draft.type === 'expense') { <label>Cuenta de origen<select class="form-input" name="account" [(ngModel)]="draft.account_id"><option value="">Sin asignar</option>@for (account of accounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }</select></label> }
             <label>Fecha<input class="form-input" type="date" name="date" [(ngModel)]="draft.effective_date" required></label>
-            <label>Descripción opcional<input class="form-input" name="description" [(ngModel)]="draft.description" maxlength="500" placeholder="¿En qué gastaste?"></label>
+            <label>Descripción opcional<input class="form-input" name="description" [(ngModel)]="draft.description" maxlength="500" [placeholder]="draft.type === 'income' ? '' : '¿En qué gastaste?'"></label>
           </div>
         </details>
       } @else {
@@ -70,6 +71,7 @@ import { validMonth } from '../../shared/period-selector.component';
 })
 export class OperationFormComponent {
   readonly quick = input(false); readonly operation = input<Operation | null>(null); readonly saved = output<Operation>();
+  readonly quickType = input<'expense' | 'income'>('expense');
   private readonly finance = inject(FinanceService); private readonly auth = inject(AuthService);
   readonly accounts = signal<FinancialAccount[]>([]); readonly categories = signal<Category[]>([]); readonly busy = signal(false); readonly loading = signal(false); readonly error = signal(''); readonly success = signal('');
   draft = { type: 'expense', amount: '', account_id: '', destination_id: '', category_id: '', effective_date: localDate(), description: '' };
@@ -80,7 +82,7 @@ export class OperationFormComponent {
   displayDate(value: string): string { return value.split('-').reverse().join('/'); }
   constructor() { effect(() => { const household = this.auth.activeHousehold()?.id; const operation = this.operation(); this.reset(operation); this.accounts.set([]); this.categories.set([]); if (household) void this.load(household); }); }
   private reset(operation: Operation | null): void {
-    this.draft = operation ? { type: operation.type, amount: operation.amount, account_id: operation.account_id ?? '', destination_id: operation.destination_id ?? '', category_id: operation.category_id ?? '', effective_date: operation.effective_date, description: operation.description } : { type: 'expense', amount: '', account_id: '', destination_id: '', category_id: '', effective_date: localDate(), description: '' };
+    this.draft = operation ? { type: operation.type, amount: operation.amount, account_id: operation.account_id ?? '', destination_id: operation.destination_id ?? '', category_id: operation.category_id ?? '', effective_date: operation.effective_date, description: operation.description } : { type: this.quick() ? this.quickType() : 'expense', amount: '', account_id: '', destination_id: '', category_id: '', effective_date: localDate(), description: '' };
     this.incomeForecastMonth = operation?.recurring_income_month ?? null;
     this.incomeReconciliation = this.incomeForecastMonth ? (operation?.recurring_income_final ? 'final' : 'partial') : '';
     this.error.set(''); this.success.set(''); this.retry = { fingerprint: '', key: '' };

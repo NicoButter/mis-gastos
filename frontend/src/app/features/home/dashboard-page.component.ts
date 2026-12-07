@@ -1,19 +1,20 @@
-import { ChangeDetectionStrategy, Component, effect, inject, NgZone, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, ElementRef, inject, NgZone, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { FinanceService, FinancialAccount, MonthlyInstallment, Operation, Summary, cents, financeError, localDate, money } from '../../core/finance.service';
 
 import { PeriodSelectorComponent } from '../../shared/period-selector.component';
+import { OperationFormComponent } from '../finance/operation-form.component';
 
 type ExpenseItem =
   | { type: 'expense'; date: string; id: string; amount: string; operation: Operation }
   | { type: 'installment'; date: string; id: string; amount: string; installment: MonthlyInstallment };
 
 @Component({
-  imports: [PeriodSelectorComponent, RouterLink, FormsModule],
+  imports: [PeriodSelectorComponent, RouterLink, FormsModule, OperationFormComponent],
   template: `
-    <header class="flex flex-wrap justify-between gap-4"><div><p class="text-sm font-semibold text-brand-700">{{ auth.activeHousehold()?.name || 'Seleccioná un hogar' }}</p><h1 class="text-3xl font-black mt-1">Panel financiero</h1></div><div class="flex flex-wrap gap-3">@if (pendingAccounts().length) { <button class="btn-primary" (click)="openIncome()">Acreditación</button> }<a routerLink="/app/quick" class="btn-primary">+ Gasto rápido</a></div></header>
+    <header class="flex flex-wrap justify-between gap-4"><div><p class="text-sm font-semibold text-brand-700">{{ auth.activeHousehold()?.name || 'Seleccioná un hogar' }}</p><h1 class="text-3xl font-black mt-1">Panel financiero</h1></div>@if (pendingAccounts().length) { <div><button class="btn-primary" (click)="openIncome()">Acreditación</button></div> }</header>
     @if (incomeForm()) {
       @if (currentIncome(); as current) {
         <section class="finance-card mt-4 max-w-md" aria-label="Acreditación">
@@ -26,6 +27,14 @@ type ExpenseItem =
         </section>
       }
     }
+    <dialog #quickIncomeDialog class="finance-card quick-income-dialog" aria-labelledby="quick-income-title"
+      (close)="restoreQuickIncomeFocus()">
+      <div class="quick-income-heading">
+        <h2 id="quick-income-title">Registrar ingreso</h2>
+        <button type="button" class="underline" (click)="quickIncomeDialog.close()">Cerrar</button>
+      </div>
+      @if (quickIncomeStarted()) { <gst-operation-form [quick]="true" quickType="income" /> }
+    </dialog>
     <div class="mt-6"><gst-period-selector [month]="month" (monthChange)="changePeriod($event)" /></div>
     @if (error()) { <p class="notice-error" role="alert">{{ error() }}</p><button class="underline" (click)="load()">Reintentar</button> }
     @if (loading()) { <p class="mt-6" role="status">Cargando resumen…</p> }
@@ -41,6 +50,21 @@ type ExpenseItem =
           </dl>
           @if (data.month !== data.funds_as_of.slice(0, 7)) { <p class="mt-3 text-xs text-teal-100">Disponible actual al {{ data.funds_as_of }}.</p> }
         </article>
+        <nav class="quick-actions" aria-label="Acciones rápidas">
+          <a class="quick-action quick-expense" routerLink="/app/quick">
+            <span class="quick-action-icon">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10" /></svg>
+            </span>
+            <span><strong>Registrar gasto</strong><span class="quick-action-detail">Registrar una salida de dinero</span></span>
+          </a>
+          <button #quickIncomeAction type="button" class="quick-action quick-income" aria-haspopup="dialog"
+            (click)="quickIncomeStarted.set(true); quickIncomeDialog.showModal()">
+            <span class="quick-action-icon">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7 7 17m10 0H7V7" /></svg>
+            </span>
+            <span><strong>Registrar ingreso</strong><span class="quick-action-detail">Agregar dinero extraordinario</span></span>
+          </button>
+        </nav>
         <article class="finance-card" data-testid="monthly-income">
           <h2 class="text-sm font-semibold text-slate-500">Ingresos totales</h2>
           <p class="kpi-amount text-brand-700 dark:text-teal-300">{{ projectedIncome(data) }}</p>
@@ -111,6 +135,24 @@ type ExpenseItem =
       </section>
     }
   `,
+  styles: `
+    .quick-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(.5rem, 2vw, 1rem); }
+    .quick-action { display: flex; align-items: center; gap: .75rem; padding: clamp(.65rem, 2vw, 1rem); border: 1px solid var(--quick-border); border-radius: 1rem; text-align: left; background: var(--quick-bg); color: var(--quick-text); transition: border-color .15s, background-color .15s; }
+    .quick-action:hover, .quick-action:focus-visible { border-color: currentColor; background: var(--quick-hover); }
+    .quick-expense { --quick-bg: light-dark(#fff5f3, #30201f); --quick-hover: light-dark(#ffebe7, #3c2624); --quick-border: light-dark(#f9d7d0, #5b3834); --quick-icon: light-dark(#ffe2dc, #502c29); --quick-text: light-dark(#9a3f36, #ffb8a9); }
+    .quick-income { --quick-bg: light-dark(#f0fdfa, #102e2c); --quick-hover: light-dark(#e2f8f3, #153936); --quick-border: light-dark(#bce8dd, #28534d); --quick-icon: light-dark(#d4f4eb, #1c4741); --quick-text: light-dark(#115e59, #94eddd); }
+    .quick-action-icon { display: grid; flex: none; width: 2.5rem; height: 2.5rem; place-items: center; border-radius: .75rem; background: var(--quick-icon); }
+    .quick-action strong { display: block; font-size: .95rem; line-height: 1.25; }
+    .quick-action-detail { display: block; margin-top: .2rem; font-size: .82rem; line-height: 1.35; color: light-dark(#475569, #cbd5e1); overflow-wrap: anywhere; }
+    .quick-income-dialog { width: min(calc(100% - 1.5rem), 30rem); max-height: calc(100dvh - 1.5rem); margin: auto; overflow: auto; color: inherit; }
+    .quick-income-dialog::backdrop { background: rgb(15 23 42 / .55); }
+    .quick-income-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+    .quick-income-heading h2 { font-size: 1.25rem; font-weight: 800; }
+    @media (max-width: 480px) {
+      .quick-action { flex-direction: column; align-items: flex-start; gap: .5rem; }
+      .quick-action-icon { width: 2.25rem; height: 2.25rem; }
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardPageComponent {
@@ -119,6 +161,8 @@ export class DashboardPageComponent {
   readonly expenses = signal<Operation[]>([]); readonly showExpenses = signal(false); readonly showIntervals = signal(false);
   readonly currentIncome = signal<{ month: string; date: string; accounts: FinancialAccount[] } | null>(null);
   readonly incomeForm = signal(false); readonly incomeBusy = signal(false); readonly incomeError = signal('');
+  readonly quickIncomeStarted = signal(false);
+  private readonly quickIncomeAction = viewChild<ElementRef<HTMLButtonElement>>('quickIncomeAction');
   selectedIncome = ''; private incomeKey = ''; private incomeFingerprint = '';
   month = localDate().slice(0, 7); private version = 0;
   constructor() {
@@ -140,6 +184,7 @@ export class DashboardPageComponent {
       }
     } catch { /* The next refresh or dashboard load will retry. */ }
   }
+  restoreQuickIncomeFocus(): void { this.quickIncomeAction()?.nativeElement.focus(); }
   recurringAccounts(): FinancialAccount[] { return (this.currentIncome()?.accounts ?? []).filter(account => cents(account.recurring_income_amount ?? '0') > 0n); }
   isPending(account: FinancialAccount): boolean { return cents(account.pending_recurring_income ?? '0') > 0n; }
   pendingAccounts(): FinancialAccount[] { return this.recurringAccounts().filter(account => this.isPending(account)); }
