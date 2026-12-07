@@ -26,6 +26,15 @@ describe('FinanceService session requests', () => {
     const pending = service.write('transactions/', {}, 'retry-key'); household.set({ id: 'home-b' }); http.expectOne('/api/v1/auth/csrf/').flush({});
     await expect(pending).rejects.toThrow('El hogar cambió'); http.expectNone('/api/v1/transactions/');
   });
+  it('sends multiple category filters as repeated parameters', async () => {
+    const service = TestBed.inject(FinanceService); const http = TestBed.inject(HttpTestingController);
+    const pending = service.read('reports/history/', { category_id: ['one', 'two'], search: '' });
+    const request = http.expectOne(request => request.url === '/api/v1/reports/history/');
+    expect(request.request.params.getAll('category_id')).toEqual(['one', 'two']);
+    expect(request.request.params.has('search')).toBe(false);
+    expect(request.request.headers.get('X-Household-ID')).toBe('home-a');
+    request.flush({ results: [] }); await pending;
+  });
   it('formats large monetary amounts without rounding away cents', () => {
     expect(money('9999999999999999.99')).toContain('9.999.999.999.999.999,99'); expect(money('-0.10')).toContain('−'); expect(money('-0.10')).toContain('0,10');
   });

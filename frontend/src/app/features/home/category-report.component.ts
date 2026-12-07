@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild } from '@angular/core';
 import { ArcElement, CategoryScale, Chart, DoughnutController, LineController, LineElement, LinearScale, PointElement, Tooltip } from 'chart.js';
 import { cents, money } from '../../core/finance.service';
 import { ReportCategory, ReportSummary } from '../../core/report.types';
@@ -58,7 +58,7 @@ const PALETTE = ['#0d9488', '#c66d54', '#477fa3', '#9a69b6', '#b98d36', '#ce6791
               <thead><tr><th>Categoría</th><th>Gasto total</th><th>Participación</th><th>Operaciones</th><th>Promedio por operación</th><th>Promedio mensual</th><th>Variación mensual</th></tr></thead>
               <tbody>
                 @for (category of sortedCategories; track key(category)) {
-                  <tr><th scope="row"><span class="dot" [style.background]="color(category)"></span> {{ category.name }}</th><td>{{ money(category.amount) }}</td><td>{{ percentage(category.percent_of_expenses) }}</td><td>{{ category.count }}</td><td>{{ money(category.average) }}</td><td>{{ monthlyAverage(category) }}</td><td>{{ variation(category) }}</td></tr>
+                  <tr><th scope="row"><span class="dot" [style.background]="color(category)"></span> @if (category.category_id) { <button type="button" class="category-link" (click)="openHistory.emit(category.category_id)">Ver historial de {{ category.name }}</button> } @else { {{ category.name }} <span class="subtle">(filtro no disponible)</span> }</th><td>{{ money(category.amount) }}</td><td>{{ percentage(category.percent_of_expenses) }}</td><td>{{ category.count }}</td><td>{{ money(category.average) }}</td><td>{{ monthlyAverage(category) }}</td><td>{{ variation(category) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -85,6 +85,7 @@ const PALETTE = ['#0d9488', '#c66d54', '#477fa3', '#9a69b6', '#b98d36', '#ce6791
     .choices { display:flex; flex-wrap:wrap; gap:.3rem .9rem; max-height:120px; overflow:auto; margin:.8rem 0; } .choices label { display:flex; gap:.35rem; align-items:center; font-size:.8rem; min-height:32px; }
     .table-card,.details { margin-top:1rem; } .sort { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:1rem 0; font-size:.8rem; }
     .sort button { border:1px solid light-dark(#cbd5e1,#475569); border-radius:.5rem; padding:.45rem .6rem; min-height:36px; } .sort button[aria-pressed="true"] { color:light-dark(#0f766e,#5eead4); border-color:#0d9488; }
+    .category-link { text-decoration: underline; text-underline-offset: 3px; color: light-dark(#0f766e,#5eead4); }
     .table-wrap { overflow-x:auto; } table { width:100%; text-align:left; border-collapse:collapse; font-size:.8rem; } th,td { padding:.75rem .65rem; border-bottom:1px solid light-dark(#e2e8f0,#334155); white-space:nowrap; } tbody th { font-weight:700; }
     summary { cursor:pointer; font-weight:700; } .details div { border-top:1px solid light-dark(#e2e8f0,#334155); padding:.8rem 0; font-size:.85rem; } .details h3 { font-weight:700; }
     @media(max-width: 1023px) { .layout { grid-template-columns:minmax(0,1fr); } }
@@ -92,6 +93,7 @@ const PALETTE = ['#0d9488', '#c66d54', '#477fa3', '#9a69b6', '#b98d36', '#ce6791
 })
 export class CategoryReportComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input({ required: true }) report!: ReportSummary;
+  @Output() openHistory = new EventEmitter<string>();
   @ViewChild('donut') donut?: ElementRef<HTMLCanvasElement>;
   @ViewChild('line') line?: ElementRef<HTMLCanvasElement>;
   readonly money = money;

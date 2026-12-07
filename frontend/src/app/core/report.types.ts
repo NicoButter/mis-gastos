@@ -45,3 +45,16 @@ export interface ReportSummary {
     net: string;
   };
 }
+
+
+export type HistoryOrdering = 'date' | '-date' | 'amount' | '-amount' | 'category' | '-category' | 'description' | '-description';
+export interface HistoryRow {
+  id: string; date: string; description: string; category_id: string | null; category_name: string | null;
+  account_id: string | null; account_name: string | null; type: 'expense' | 'installment'; amount: string;
+  installment_number: number | null; installments_count: number | null; payment_status: 'pending' | 'partial' | 'paid' | null;
+}
+export interface HistoryResponse {
+  period: ReportPeriod; start: string; end: string; as_of: string; currency: string;
+  summary: { count: number; expense_count: number; installment_count: number; amount: string; everyday_expenses: string; installments_due: string; average_everyday_expense: string };
+  count: number; next: string | null; previous: string | null; results: HistoryRow[];
+}

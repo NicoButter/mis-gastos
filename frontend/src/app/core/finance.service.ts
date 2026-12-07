@@ -104,10 +104,10 @@ export class FinanceService {
       if (!response.next) return result;
     }
   }
-  async read<T>(path: string, filters: Record<string, string> = {}): Promise<T> {
+  async read<T>(path: string, filters: Record<string, string | string[]> = {}): Promise<T> {
     const household = this.auth.activeHousehold()?.id;
     if (!household) throw new Error('Seleccioná un hogar.');
-    const params = new HttpParams({ fromObject: Object.fromEntries(Object.entries(filters).filter(([, value]) => !!value)) });
+    const params = new HttpParams({ fromObject: Object.fromEntries(Object.entries(filters).filter(([, value]) => Array.isArray(value) ? value.length > 0 : !!value)) });
     const headers = new HttpHeaders({ 'X-Household-ID': household });
     const result = await firstValueFrom(this.http.get<T>(`/api/v1/${path}`, { params, headers }));
     if (household !== this.auth.activeHousehold()?.id) throw new Error('El hogar cambió.');
