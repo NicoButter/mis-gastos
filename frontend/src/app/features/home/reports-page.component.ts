@@ -5,9 +5,10 @@ import { AuthService } from '../../core/auth.service';
 import { FinanceService, cents, financeError, money } from '../../core/finance.service';
 import { ReportPeriod, ReportSummary } from '../../core/report.types';
 import { ReportChartsComponent } from './report-charts.component';
+import { CategoryReportComponent } from './category-report.component';
 
 @Component({
-  imports: [FormsModule, ReportChartsComponent],
+  imports: [FormsModule, ReportChartsComponent, CategoryReportComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="reports">
@@ -32,6 +33,12 @@ import { ReportChartsComponent } from './report-charts.component';
         }
       </header>
 
+      @if (canView()) {
+        <nav class="report-nav" aria-label="Vistas de reportes">
+          <button type="button" [class.active]="view() === 'summary'" [attr.aria-current]="view() === 'summary' ? 'page' : null" (click)="view.set('summary')">Resumen general</button>
+          <button type="button" [class.active]="view() === 'category'" [attr.aria-current]="view() === 'category' ? 'page' : null" (click)="view.set('category')">Por categoría</button>
+        </nav>
+      }
       @if (!canView()) {
         <p class="notice-error mt-6" role="alert">Tu rol no permite consultar reportes.</p>
       } @else {
@@ -53,6 +60,7 @@ import { ReportChartsComponent } from './report-charts.component';
           @if (!hasActivity(data)) {
             <p class="state" role="status">No hay ingresos ni gastos en este período.</p>
           }
+          @if (view() === 'summary') {
           <div class="report-cards" aria-label="Indicadores financieros">
             <article class="finance-card indicator income-card">
               <h2>Ingresos efectivos</h2>
@@ -76,11 +84,17 @@ import { ReportChartsComponent } from './report-charts.component';
             </article>
           </div>
           <gst-report-charts [months]="data.monthly" />
+          } @else {
+            <gst-category-report [report]="data" />
+          }
         }
       }
     </section>
   `,
   styles: `
+    .report-nav { display: flex; gap: .4rem; margin-top: 1.5rem; border-bottom: 1px solid light-dark(#e2e8f0, #334155); }
+    .report-nav button { min-height: 44px; padding: .6rem .9rem; font-weight: 700; color: light-dark(#64748b, #94a3b8); border-bottom: 2px solid transparent; }
+    .report-nav button.active { color: light-dark(#0f766e, #5eead4); border-color: #0d9488; }
     .reports { max-width: 1400px; margin-inline: auto; }
     .report-header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 1.5rem; }
     h1 { font-size: 2rem; line-height: 1.15; font-weight: 900; margin: .3rem 0 .45rem; letter-spacing: -.035em; }
@@ -106,6 +120,7 @@ import { ReportChartsComponent } from './report-charts.component';
 export class ReportsPageComponent implements OnDestroy {
   protected readonly auth = inject(AuthService);
   private readonly finance = inject(FinanceService);
+  readonly view = signal<'summary' | 'category'>('summary');
   readonly period = signal<ReportPeriod>('last_6_months');
   readonly report = signal<ReportSummary | null>(null);
   readonly loading = signal(false);

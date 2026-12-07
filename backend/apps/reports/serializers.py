@@ -99,3 +99,86 @@ class ReportOutput(serializers.Serializer):
     monthly = MonthlyTotals(many=True)
     categories = CategoryTotals(many=True)
     funds_flow = FundsFlow()
+
+
+class HistoryFilters(ReportFilters):
+    search = serializers.CharField(
+        required=False, max_length=200, allow_blank=False, trim_whitespace=True
+    )
+    account_id = serializers.UUIDField(required=False)
+    unassigned = serializers.BooleanField(required=False, default=False)
+    record_type = serializers.ChoiceField(choices=["expense", "installment"], required=False)
+    min_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=2, min_value=0, required=False
+    )
+    max_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=2, min_value=0, required=False
+    )
+    payment_status = serializers.ChoiceField(choices=["pending", "partial", "paid"], required=False)
+    ordering = serializers.ChoiceField(
+        choices=[
+            "date",
+            "-date",
+            "amount",
+            "-amount",
+            "category",
+            "-category",
+            "description",
+            "-description",
+        ],
+        default="-date",
+    )
+    page = serializers.IntegerField(min_value=1, default=1)
+    page_size = serializers.IntegerField(min_value=1, max_value=100, default=25)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if attrs["unassigned"] and attrs.get("account_id"):
+            raise serializers.ValidationError("Elegí una cuenta o gastos sin cuenta.")
+        if (
+            attrs.get("min_amount") is not None
+            and attrs.get("max_amount") is not None
+            and attrs["min_amount"] > attrs["max_amount"]
+        ):
+            raise serializers.ValidationError({"max_amount": "Debe ser mayor o igual al mínimo."})
+        return attrs
+
+
+class HistoryRow(serializers.Serializer):
+    id = serializers.UUIDField(source="record_id")
+    date = serializers.DateField(source="row_date")
+    description = serializers.CharField(source="row_description", allow_blank=True)
+    category_id = serializers.UUIDField(source="row_category_id", allow_null=True)
+    category_name = serializers.CharField(source="row_category_name", allow_null=True)
+    account_id = serializers.UUIDField(source="row_account_id", allow_null=True)
+    account_name = serializers.CharField(source="row_account_name", allow_null=True)
+    type = serializers.ChoiceField(source="row_type", choices=["expense", "installment"])
+    amount = MoneyField()
+    installment_number = serializers.IntegerField(source="row_number", allow_null=True)
+    installments_count = serializers.IntegerField(source="row_count", allow_null=True)
+    payment_status = serializers.ChoiceField(
+        source="row_payment_status", choices=["pending", "partial", "paid"], allow_null=True
+    )
+
+
+class HistoryTotals(serializers.Serializer):
+    count = serializers.IntegerField()
+    expense_count = serializers.IntegerField()
+    installment_count = serializers.IntegerField()
+    amount = MoneyField()
+    everyday_expenses = MoneyField()
+    installments_due = MoneyField()
+    average_everyday_expense = MoneyField()
+
+
+class HistoryOutput(serializers.Serializer):
+    period = serializers.ChoiceField(choices=PERIODS)
+    start = serializers.DateField()
+    end = serializers.DateField()
+    as_of = serializers.DateField()
+    currency = serializers.CharField()
+    summary = HistoryTotals()
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = HistoryRow(many=True)

@@ -18,6 +18,16 @@ export interface ReportMonth extends ReportTotals {
   is_partial: boolean;
 }
 
+export interface ReportCategory {
+  category_id: string | null;
+  name: string;
+  amount: string;
+  percent_of_expenses: string | null;
+  count: number;
+  average: string;
+  monthly: { month: string; amount: string; count: number; average: string }[];
+}
+
 export interface ReportSummary {
   period: ReportPeriod;
   start: string;
@@ -26,15 +36,7 @@ export interface ReportSummary {
   currency: string;
   totals: ReportTotals;
   monthly: ReportMonth[];
-  categories: {
-    category_id: string | null;
-    name: string;
-    amount: string;
-    percent_of_expenses: string | null;
-    count: number;
-    average: string;
-    monthly: { month: string; amount: string; count: number; average: string }[];
-  }[];
+  categories: ReportCategory[];
   funds_flow: {
     effective_income: string;
     everyday_expenses: string;
