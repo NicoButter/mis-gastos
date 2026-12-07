@@ -1,11 +1,15 @@
-import { signal } from '@angular/core';
+import { Component, Input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { AuthService } from '../../core/auth.service';
 import { FinanceService } from '../../core/finance.service';
-import { ReportSummary } from '../../core/report.types';
+import { ReportMonth, ReportSummary } from '../../core/report.types';
 import { ReportsPageComponent } from './reports-page.component';
+import { ReportChartsComponent } from './report-charts.component';
+
+@Component({ selector: 'gst-report-charts', template: '' })
+class ChartsStubComponent { @Input() months: ReportMonth[] = []; }
 
 const totals = {
   effective_income: '100.00', everyday_expenses: '90.00', installments_due: '20.00',
@@ -27,6 +31,7 @@ describe('ReportsPageComponent', () => {
   beforeEach(() => {
     auth = { activeHousehold: signal({ ...home }) };
     finance = { read: vi.fn().mockResolvedValue(summary), changed: signal(0) };
+    TestBed.overrideComponent(ReportsPageComponent, { remove: { imports: [ReportChartsComponent] }, add: { imports: [ChartsStubComponent] } });
     TestBed.configureTestingModule({ providers: [
       { provide: AuthService, useValue: auth }, { provide: FinanceService, useValue: finance },
     ] });

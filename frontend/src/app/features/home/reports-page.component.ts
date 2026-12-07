@@ -4,9 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { FinanceService, cents, financeError, money } from '../../core/finance.service';
 import { ReportPeriod, ReportSummary } from '../../core/report.types';
+import { ReportChartsComponent } from './report-charts.component';
 
 @Component({
-  imports: [FormsModule],
+  imports: [FormsModule, ReportChartsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="reports">
@@ -74,6 +75,7 @@ import { ReportPeriod, ReportSummary } from '../../core/report.types';
               <p class="caption">{{ data.totals.margin_percent === null ? 'No calculable sin ingresos' : 'Sobre los ingresos efectivos' }}</p>
             </article>
           </div>
+          <gst-report-charts [months]="data.monthly" />
         }
       }
     </section>
