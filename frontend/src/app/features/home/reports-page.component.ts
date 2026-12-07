@@ -8,9 +8,10 @@ import { ReportChartsComponent } from './report-charts.component';
 import { CategoryReportComponent } from './category-report.component';
 import { HistoryReportComponent } from './history-report.component';
 import { SavingsReportComponent } from './savings-report.component';
+import { ProjectionReportComponent } from './projection-report.component';
 
 @Component({
-  imports: [FormsModule, ReportChartsComponent, CategoryReportComponent, HistoryReportComponent, SavingsReportComponent],
+  imports: [FormsModule, ReportChartsComponent, CategoryReportComponent, HistoryReportComponent, SavingsReportComponent, ProjectionReportComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="reports">
@@ -20,7 +21,7 @@ import { SavingsReportComponent } from './savings-report.component';
           <h1>Reportes</h1>
           <p class="muted">Tu panorama financiero en el período elegido.</p>
         </div>
-        @if (canView()) {
+        @if (canView() && view() !== 'planning') {
           <label for="report-period">Período
             <select id="report-period" class="form-input" [ngModel]="period()" (ngModelChange)="changePeriod($event)">
               <option value="current_month">Este mes</option>
@@ -41,12 +42,13 @@ import { SavingsReportComponent } from './savings-report.component';
           <button type="button" [class.active]="view() === 'category'" [attr.aria-current]="view() === 'category' ? 'page' : null" (click)="view.set('category')">Por categoría</button>
           <button type="button" [class.active]="view() === 'history'" [attr.aria-current]="view() === 'history' ? 'page' : null" (click)="showHistory()">Historial</button>
           <button type="button" [class.active]="view() === 'savings'" [attr.aria-current]="view() === 'savings' ? 'page' : null" (click)="view.set('savings')">Ahorro</button>
+          <button type="button" [class.active]="view() === 'planning'" [attr.aria-current]="view() === 'planning' ? 'page' : null" (click)="view.set('planning')">Planificación</button>
         </nav>
       }
       @if (!canView()) {
         <p class="notice-error mt-6" role="alert">Tu rol no permite consultar reportes.</p>
       } @else {
-        @if (period() === 'custom') {
+        @if (period() === 'custom' && view() !== 'planning') {
           <form class="custom-range finance-card" (ngSubmit)="applyCustom()">
             <label for="report-start">Desde<input id="report-start" class="form-input" type="date" name="start" [(ngModel)]="start" required></label>
             <label for="report-end">Hasta<input id="report-end" class="form-input" type="date" name="end" [(ngModel)]="end" required></label>
@@ -92,6 +94,9 @@ import { SavingsReportComponent } from './savings-report.component';
             <gst-category-report [report]="data" (openHistory)="showHistory($event)" />
           }
         }
+        @if (view() === 'planning') {
+          <gst-projection-report />
+        }
         @if (view() === 'savings') {
           <gst-savings-report [filters]="savingsFilters()" />
         }
@@ -130,7 +135,7 @@ import { SavingsReportComponent } from './savings-report.component';
 export class ReportsPageComponent implements OnDestroy {
   protected readonly auth = inject(AuthService);
   private readonly finance = inject(FinanceService);
-  readonly view = signal<'summary' | 'category' | 'history' | 'savings'>('summary');
+  readonly view = signal<'summary' | 'category' | 'history' | 'savings' | 'planning'>('summary');
   readonly savingsFilters = signal<Record<string, string> | null>(null);
   readonly historyCategory = signal<string | null>(null);
   readonly period = signal<ReportPeriod>('last_6_months');
@@ -141,7 +146,7 @@ export class ReportsPageComponent implements OnDestroy {
   end = '';
   private requestId = 0;
   private lastContext = '';
-  private lastView: 'summary' | 'category' | 'history' | 'savings' | null = null;
+  private lastView: 'summary' | 'category' | 'history' | 'savings' | 'planning' | null = null;
   private appliedCustom: { start: string; end: string } | null = null;
   readonly money = money;
 
@@ -154,12 +159,13 @@ export class ReportsPageComponent implements OnDestroy {
       const previousView = this.lastView;
       this.lastContext = context;
       this.lastView = view;
-      if (sameContext && previousView !== 'savings' && view !== 'savings') return;
+      if (sameContext && previousView !== 'savings' && previousView !== 'planning' && view !== 'savings' && view !== 'planning') return;
       this.savingsFilters.set(null);
       this.requestId++;
       this.report.set(null);
       this.error.set('');
       this.loading.set(false);
+      if (view === 'planning') return;
       if (household && household.role !== 'limited_entry' && (this.period() !== 'custom' || this.appliedCustom)) {
         void this.load();
       }

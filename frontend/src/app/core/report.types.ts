@@ -82,3 +82,23 @@ export interface SavingsReport {
   } | null;
   current_funds: { as_of: string; accumulated_funds: string; pending_current_month: string; pending_overdue: string; spendable: string };
 }
+
+export interface ProjectionSource {
+  account_id: string; name: string; configured: boolean; configured_amount: string | null;
+  reconciled_amount: string; is_settled: boolean; projected_income: string | null;
+}
+export interface ProjectionMonth {
+  month: string; projected_income: string; income_sources: ProjectionSource[];
+  pending_installments: string; installment_count: number; purchase_count: number;
+  commitment_percent: string | null; income_minus_installments: string; exceeds_income: boolean;
+}
+export interface ProjectionReport {
+  as_of: string; start: string; end: string; horizon_months: number; currency: string;
+  current_funds: { as_of: string; accumulated_funds: string; pending_current_month: string; pending_overdue: string; spendable: string };
+  totals: { projected_income: string; horizon_pending_installments: string; all_pending_installments: string;
+    pending_beyond_horizon: boolean; pending_purchase_count: number; next_month_commitments: string;
+    highest_commitment_month: string | null; last_pending_due_date: string | null; months_with_commitments: number };
+  monthly: ProjectionMonth[];
+  purchases: { purchase_id: string; description: string; pending_total: string; pending_installments: number;
+    next_due_date: string; next_due_amount: string; last_due_date: string }[];
+}
