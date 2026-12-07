@@ -33,6 +33,7 @@ export const appRoutes: Routes = [
     path: 'app', component: PrivateLayoutComponent, canActivate: [authGuard], canActivateChild: [authChildGuard], children: [
       { path: 'quick', title: 'Modo rápido', loadComponent: () => import('./features/home/quick-mode-page.component').then((m) => m.QuickModePageComponent) },
       { path: 'transactions', title: 'Movimientos', loadComponent: () => import('./features/finance/transactions-page.component').then((m) => m.TransactionsPageComponent) },
+      { path: 'reports', title: 'Reportes', loadComponent: () => import('./features/home/reports-page.component').then((m) => m.ReportsPageComponent) },
       { path: 'accounts', title: 'Cuentas', loadComponent: () => import('./features/finance/accounts-page.component').then((m) => m.AccountsPageComponent) },
       { path: 'installments', title: 'Compras en cuotas', data: { installmentsOnly: true }, loadComponent: () => import('./features/finance/cards-page.component').then(m => m.CardsPageComponent) },
       { path: 'recurring', title: 'Gastos recurrentes', loadComponent: () => import('./features/finance/recurring-page.component').then(m => m.RecurringPageComponent) },

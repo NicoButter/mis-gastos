@@ -33,6 +33,7 @@ import { AuthService } from '../core/auth.service';
           <a routerLink="/app" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-brand-50 text-brand-700 dark:bg-slate-800 dark:text-teal-300" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Panel</a>
           <a routerLink="quick" routerLinkActive="bg-brand-50 text-brand-700 dark:bg-slate-800 dark:text-teal-300" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Modo rápido</a>
           <a routerLink="transactions" routerLinkActive="bg-brand-50 text-brand-700 dark:bg-slate-800 dark:text-teal-300" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Movimientos</a>
+          @if (canViewReports()) { <a routerLink="reports" routerLinkActive="bg-brand-50 text-brand-700 dark:bg-slate-800 dark:text-teal-300" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Reportes</a> }
           <a routerLink="accounts" routerLinkActive="bg-brand-50 text-brand-700 dark:bg-slate-800 dark:text-teal-300" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Cuentas</a>
           <a routerLink="cards" routerLinkActive="bg-brand-50 text-brand-700" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Tarjetas</a>
           <a routerLink="installments" routerLinkActive="bg-brand-50 text-brand-700" class="block min-h-11 rounded-lg px-3 py-3 font-medium">Compras en cuotas</a>
@@ -55,7 +56,7 @@ import { AuthService } from '../core/auth.service';
         }
       </aside>
       <main class="app-content min-h-screen p-5 pb-24 lg:p-10" [class.lg:ml-72]="!desktopCollapsed()"><router-outlet /></main>
-      <nav class="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-slate-200 bg-white p-2 text-sm dark:border-slate-800 dark:bg-slate-900 lg:hidden" aria-label="Navegación móvil"><a routerLink="/app" class="p-2 min-h-11 inline-flex items-center">Panel</a><a routerLink="quick" class="rounded-lg bg-brand-600 px-4 py-2 min-h-11 inline-flex items-center font-bold text-white">+ Gasto</a></nav>
+      <nav class="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-slate-200 bg-white p-2 text-sm dark:border-slate-800 dark:bg-slate-900 lg:hidden" aria-label="Navegación móvil"><a routerLink="/app" class="p-2 min-h-11 inline-flex items-center">Panel</a>@if (canViewReports()) { <a routerLink="reports" class="p-2 min-h-11 inline-flex items-center">Reportes</a> }<a routerLink="quick" class="rounded-lg bg-brand-600 px-4 py-2 min-h-11 inline-flex items-center font-bold text-white">+ Gasto</a></nav>
     </div>
   `,
   styles: `
@@ -88,6 +89,10 @@ export class PrivateLayoutComponent {
   readonly desktopCollapsed = signal(this.readSidebarPreference());
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+
+  protected canViewReports(): boolean {
+    return ['owner', 'admin', 'member'].includes(this.auth.activeHousehold()?.role ?? '');
+  }
 
   protected toggleDesktopSidebar(): void {
     this.desktopCollapsed.update((collapsed) => !collapsed);
