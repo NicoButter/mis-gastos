@@ -104,14 +104,27 @@ export class FinanceService {
       if (!response.next) return result;
     }
   }
+  private params(filters: Record<string, string | string[]>): HttpParams {
+    return new HttpParams({ fromObject: Object.fromEntries(Object.entries(filters).filter(([, value]) => Array.isArray(value) ? value.length > 0 : !!value)) });
+  }
   async read<T>(path: string, filters: Record<string, string | string[]> = {}): Promise<T> {
     const household = this.auth.activeHousehold()?.id;
     if (!household) throw new Error('Seleccioná un hogar.');
-    const params = new HttpParams({ fromObject: Object.fromEntries(Object.entries(filters).filter(([, value]) => Array.isArray(value) ? value.length > 0 : !!value)) });
+    const params = this.params(filters);
     const headers = new HttpHeaders({ 'X-Household-ID': household });
     const result = await firstValueFrom(this.http.get<T>(`/api/v1/${path}`, { params, headers }));
     if (household !== this.auth.activeHousehold()?.id) throw new Error('El hogar cambió.');
     return result;
+  }
+  async download(path: string, filters: Record<string, string | string[]> = {}) {
+    const household = this.auth.activeHousehold()?.id;
+    if (!household) throw new Error('Seleccioná un hogar.');
+    const headers = new HttpHeaders({ 'X-Household-ID': household });
+    const response = await firstValueFrom(this.http.get(`/api/v1/${path}`, {
+      params: this.params(filters), headers, observe: 'response', responseType: 'blob',
+    }));
+    if (household !== this.auth.activeHousehold()?.id) throw new Error('El hogar cambió.');
+    return response;
   }
   async write<T>(path: string, payload: unknown, key: string, patch = false): Promise<T> {
     const household = this.auth.activeHousehold()?.id;

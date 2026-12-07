@@ -35,6 +35,23 @@ describe('FinanceService session requests', () => {
     expect(request.request.headers.get('X-Household-ID')).toBe('home-a');
     request.flush({ results: [] }); await pending;
   });
+  it('downloads a blob with active household and repeated filters', async () => {
+    const service = TestBed.inject(FinanceService); const http = TestBed.inject(HttpTestingController);
+    const pending = service.download('reports/export/', { file_format: 'csv', category_id: ['one', 'two'] });
+    const request = http.expectOne(request => request.url === '/api/v1/reports/export/');
+    expect(request.request.responseType).toBe('blob');
+    expect(request.request.params.getAll('category_id')).toEqual(['one', 'two']);
+    expect(request.request.headers.get('X-Household-ID')).toBe('home-a');
+    request.flush(new Blob(['csv']), { headers: { 'Content-Disposition': 'attachment; filename="informe.csv"' } });
+    expect((await pending).headers.get('Content-Disposition')).toContain('informe.csv');
+  });
+  it('rejects a download from a previous household', async () => {
+    const service = TestBed.inject(FinanceService); const http = TestBed.inject(HttpTestingController);
+    const pending = service.download('reports/export/', { file_format: 'xlsx' });
+    const request = http.expectOne(request => request.url === '/api/v1/reports/export/');
+    household.set({ id: 'home-b' }); request.flush(new Blob(['data']));
+    await expect(pending).rejects.toThrow('El hogar cambió');
+  });
   it('formats large monetary amounts without rounding away cents', () => {
     expect(money('9999999999999999.99')).toContain('9.999.999.999.999.999,99'); expect(money('-0.10')).toContain('−'); expect(money('-0.10')).toContain('0,10');
   });

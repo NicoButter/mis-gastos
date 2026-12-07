@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { AuthService } from '../../core/auth.service';
@@ -17,10 +18,10 @@ const response: HistoryResponse = {
 
 describe('HistoryReportComponent', () => {
   let auth: { activeHousehold: ReturnType<typeof signal<typeof household | null>> };
-  let finance: { read: ReturnType<typeof vi.fn>; all: ReturnType<typeof vi.fn> };
+  let finance: { read: ReturnType<typeof vi.fn>; all: ReturnType<typeof vi.fn>; download: ReturnType<typeof vi.fn> };
   beforeEach(() => {
     auth = { activeHousehold: signal({ ...household }) };
-    finance = { read: vi.fn().mockResolvedValue(response), all: vi.fn().mockResolvedValue([]) };
+    finance = { read: vi.fn().mockResolvedValue(response), all: vi.fn().mockResolvedValue([]), download: vi.fn() };
     TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: auth }, { provide: FinanceService, useValue: finance }] });
   });
 
@@ -47,6 +48,70 @@ describe('HistoryReportComponent', () => {
     expect(finance.read).toHaveBeenLastCalledWith('reports/history/', expect.objectContaining({ ordering: '-amount' }));
     component.changePageSize(50); component.recordType = 'expense'; component.unassigned = true; component.applyFilters(); await fixture.whenStable();
     expect(finance.read).toHaveBeenLastCalledWith('reports/history/', expect.objectContaining({ page_size: '50', record_type: 'expense', unassigned: 'true' }));
+  });
+
+  it('exports the active filters without pagination and blocks duplicate clicks', async () => {
+    const fixture = TestBed.createComponent(HistoryReportComponent);
+    fixture.componentRef.setInput('report', report); fixture.componentRef.setInput('initialCategory', 'cat');
+    fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.movePage(1); await fixture.whenStable();
+    let finish!: (value: HttpResponse<Blob>) => void;
+    finance.download.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = component.exportFile(); await component.exportFile();
+    expect(finance.download).toHaveBeenCalledTimes(1);
+    const filters = finance.download.mock.calls[0][1];
+    expect(filters).toEqual(expect.objectContaining({ file_format: 'xlsx', period: 'custom', category_id: ['cat'], start: '2026-01-01' }));
+    expect(filters.page).toBeUndefined(); expect(filters.page_size).toBeUndefined();
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    finish(new HttpResponse({ body: new Blob(['file']), headers: new HttpHeaders({ 'Content-Disposition': 'attachment; filename="real.xlsx"' }) }));
+    await pending;
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('real.xlsx');
+    expect(component.exportMessage()).toBe('Se inició la descarga.');
+    await new Promise(resolve => setTimeout(resolve, 5)); expect(revoke).toHaveBeenCalledWith('blob:test');
+    create.mockRestore(); revoke.mockRestore(); click.mockRestore(); fixture.destroy();
+  });
+
+  it('downloads empty CSV with a safe fallback name', async () => {
+    const fixture = TestBed.createComponent(HistoryReportComponent);
+    fixture.componentRef.setInput('report', report); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.exportFormat = 'csv';
+    component.data.set({ ...response, count: 0, summary: { ...response.summary, count: 0 }, results: [] });
+    finance.download.mockResolvedValueOnce(new HttpResponse({ body: new Blob(['csv']) }));
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:csv');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await component.exportFile();
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('historial.csv');
+    expect(finance.download).toHaveBeenCalledWith('reports/export/', expect.objectContaining({ file_format: 'csv' }));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    create.mockRestore(); revoke.mockRestore(); click.mockRestore(); fixture.destroy();
+  });
+
+  it('displays blob errors and discards a download after household changes', async () => {
+    const fixture = TestBed.createComponent(HistoryReportComponent);
+    fixture.componentRef.setInput('report', report); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const errorBlob = new Blob(['x'], { type: 'application/json' });
+    Object.defineProperty(errorBlob, 'text', { value: async () => JSON.stringify({ error: { fields: { limit: ['límite'] } } }) });
+    finance.download.mockRejectedValueOnce(new HttpErrorResponse({ status: 400, error: errorBlob }));
+    await component.exportFile();
+    expect(component.exportError()).toContain('10.000');
+    const excelBlob = new Blob(['x'], { type: 'application/json' });
+    Object.defineProperty(excelBlob, 'text', { value: async () => JSON.stringify({ error: { fields: { xlsx: ['precisión'] } } }) });
+    finance.download.mockRejectedValueOnce(new HttpErrorResponse({ status: 400, error: excelBlob }));
+    await component.exportFile(); expect(component.exportError()).toContain('CSV');
+    let finish!: (value: HttpResponse<Blob>) => void;
+    finance.download.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = component.exportFile();
+    auth.activeHousehold.set({ id: 'home-b', name: 'B', role: 'owner' }); fixture.detectChanges();
+    const create = vi.spyOn(URL, 'createObjectURL');
+    finish(new HttpResponse({ body: new Blob(['file']) })); await pending;
+    expect(create).not.toHaveBeenCalled();
+    create.mockRestore(); fixture.destroy();
   });
 
   it('debounces search and ignores stale results after filter or household changes', async () => {

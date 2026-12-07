@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, Input, OnChanges, OnDestroy, signal, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 
 import { AuthService } from '../../core/auth.service';
 import { Category, FinanceService, FinancialAccount, financeError, money } from '../../core/finance.service';
@@ -55,6 +56,22 @@ import { HistoryOrdering, HistoryResponse, ReportSummary } from '../../core/repo
         </div>
         <div class="finance-card table-card">
           <div class="table-heading"><div><h2>Resultados</h2><p class="hint">Estado de las cuotas al {{ formatDate(history.as_of) }}.</p></div>
+            <details class="export-menu"><summary class="export-button">Exportar</summary>
+              <div class="export-panel">
+                <p class="export-title">Exportar historial</p>
+                <p>Período · {{ formatDate(history.start) }} al {{ formatDate(history.end) }}</p>
+                <p>Filtros · {{ filterSummary() }}</p>
+                <p>{{ history.summary.count }} registros coincidentes</p>
+                <p>Se exportarán todos los resultados filtrados, incluidas las demás páginas.</p>
+                <fieldset><legend>Formato de archivo</legend>
+                  <label><input type="radio" name="exportFormat" value="xlsx" [(ngModel)]="exportFormat"> <span aria-hidden="true">▦</span> Excel (.xlsx)</label>
+                  <label><input type="radio" name="exportFormat" value="csv" [(ngModel)]="exportFormat"> <span aria-hidden="true">≡</span> CSV (.csv)</label>
+                </fieldset>
+                @if (exportError()) { <p class="notice-error" role="alert">{{ exportError() }}</p> }
+                @if (exportMessage()) { <p role="status">{{ exportMessage() }}</p> }
+                <button class="btn-primary" type="button" [disabled]="exporting()" (click)="exportFile()">{{ exporting() ? 'Generando archivo…' : 'Descargar ' + (exportFormat === 'xlsx' ? 'Excel' : 'CSV') }}</button>
+              </div>
+            </details>
             <label>Por página<select class="form-input" [ngModel]="pageSize" (ngModelChange)="changePageSize($event)"><option [ngValue]="25">25</option><option [ngValue]="50">50</option><option [ngValue]="100">100</option></select></label>
           </div>
           @if (!history.results.length) { <p class="state">No hay resultados para los filtros seleccionados.</p> }
@@ -90,9 +107,12 @@ import { HistoryOrdering, HistoryResponse, ReportSummary } from '../../core/repo
     .advanced .hint { margin-top:.7rem; } .filter-footer { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-top:.8rem; } .clear { color:light-dark(#0f766e,#5eead4); text-decoration:underline; font-weight:700; min-height:44px; }
     .metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.8rem; margin-top:1rem; } .metrics span { display:block; font-size:.8rem; color:light-dark(#64748b,#94a3b8); } .metrics strong { display:block; margin-top:.5rem; font-size:1.1rem; overflow-wrap:anywhere; }
     .state { padding:1rem; color:light-dark(#64748b,#94a3b8); } .table-card { margin-top:1rem; min-width:0; } .table-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; } h2 { font-weight:800; font-size:1.1rem; }
+    .export-menu { position:relative; margin-left:auto; font-size:.85rem; } .export-menu summary { cursor:pointer; list-style:none; min-height:44px; padding:.7rem 1rem; border:1px solid light-dark(#0f766e,#5eead4); color:light-dark(#0f766e,#5eead4); border-radius:.7rem; font-weight:700; }
+    .export-panel { position:absolute; z-index:10; top:calc(100% + .4rem); right:0; width:min(340px,calc(100vw - 3rem)); background:light-dark(#fff,#0f172a); border:1px solid light-dark(#cbd5e1,#475569); border-radius:.9rem; padding:1rem; box-shadow:0 12px 35px #0003; }
+    .export-panel p { margin-bottom:.45rem; line-height:1.4; overflow-wrap:anywhere; } .export-title { font-weight:800; } .export-panel fieldset { display:grid; gap:.5rem; margin:.8rem 0; } .export-panel legend { font-weight:700; margin-bottom:.4rem; } .export-panel label { display:flex; align-items:center; gap:.4rem; min-height:32px; } .export-panel .btn-primary:disabled { opacity:.5; }
     .table-wrap { overflow:auto; margin-top:1rem; } table { width:100%; border-collapse:collapse; text-align:left; font-size:.85rem; } th,td { padding:.75rem .6rem; border-bottom:1px solid light-dark(#e2e8f0,#334155); white-space:nowrap; } th button { font-weight:800; min-height:40px; } .description { white-space:normal; min-width:150px; } .amount { font-weight:700; }
     .pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.7rem; margin-top:1rem; font-size:.85rem; } .pagination div { display:flex; align-items:center; gap:.8rem; } .pagination button { min-height:44px; color:light-dark(#0f766e,#5eead4); font-weight:700; } .pagination button:disabled { opacity:.45; }
-    @media(max-width:1023px) { .main-filters,.advanced-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:1023px) { .export-panel { position:fixed; top:auto; bottom:5rem; right:1rem; max-height:calc(100dvh - 7rem); overflow:auto; } .main-filters,.advanced-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media(max-width:480px) { .main-filters,.advanced-grid { grid-template-columns:minmax(0,1fr); } .category-options { left:0; right:0; } .metrics .finance-card { padding:1rem; } }
   `,
 })
@@ -108,6 +128,11 @@ export class HistoryReportComponent implements OnChanges, OnDestroy {
   readonly error = signal('');
   readonly optionsError = signal('');
   readonly money = money;
+  readonly exporting = signal(false);
+  readonly exportError = signal('');
+  readonly exportMessage = signal('');
+  exportFormat: 'xlsx' | 'csv' = 'xlsx';
+  private exportId = 0;
   search = ''; private appliedSearch = ''; selectedCategories: string[] = [];
   recordType = ''; accountId = ''; unassigned = false; minAmount = ''; maxAmount = ''; paymentStatus = '';
   ordering: HistoryOrdering = '-date'; page = 1; pageSize = 25;
@@ -122,7 +147,8 @@ export class HistoryReportComponent implements OnChanges, OnDestroy {
       if (id !== this.householdId) {
         const firstHousehold = this.householdId === null;
         this.householdId = id;
-        this.requestId++; this.optionsRequestId++;
+        this.requestId++; this.optionsRequestId++; this.exportId++;
+        this.exporting.set(false); this.exportError.set(''); this.exportMessage.set('');
         this.data.set(null); this.categories.set([]); this.accounts.set([]);
         this.resetFilters(); this.error.set(''); this.optionsError.set('');
         if (firstHousehold && this.initialCategory) this.selectedCategories = [this.initialCategory];
@@ -136,7 +162,7 @@ export class HistoryReportComponent implements OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['initialCategory'] && this.initialCategory) this.selectedCategories = [this.initialCategory];
     if (changes['report']) {
-      this.requestId++; this.data.set(null); this.loading.set(false); this.page = 1;
+      this.requestId++; this.exportId++; this.exporting.set(false); this.exportError.set(''); this.exportMessage.set(''); this.data.set(null); this.loading.set(false); this.page = 1;
       if (this.report) void this.load();
     }
   }
@@ -173,19 +199,85 @@ export class HistoryReportComponent implements OnChanges, OnDestroy {
   async load(): Promise<void> {
     if (!this.report || !this.householdId) return;
     const id = ++this.requestId;
-    const filters: Record<string, string | string[]> = {
-      period: this.report.period, page: String(this.page), page_size: String(this.pageSize), ordering: this.ordering,
-      category_id: this.selectedCategories, search: this.appliedSearch, account_id: this.accountId,
-      unassigned: this.unassigned ? 'true' : '', record_type: this.recordType,
-      min_amount: String(this.minAmount ?? ''), max_amount: String(this.maxAmount ?? ''), payment_status: this.paymentStatus,
-    };
-    if (this.report.period === 'custom') { filters['start'] = this.report.start; filters['end'] = this.report.end; }
+    const filters = { ...this.historyFilters(), page: String(this.page), page_size: String(this.pageSize) };
     this.loading.set(true); this.error.set(''); this.data.set(null);
     try {
       const response = await this.finance.read<HistoryResponse>('reports/history/', filters);
       if (id === this.requestId) this.data.set(response);
     } catch (error) { if (id === this.requestId) this.error.set(financeError(error)); }
     finally { if (id === this.requestId) this.loading.set(false); }
+  }
+  private historyFilters(): Record<string, string | string[]> {
+    if (!this.report) return {};
+    const filters: Record<string, string | string[]> = {
+      period: this.report.period, ordering: this.ordering,
+      category_id: this.selectedCategories, search: this.appliedSearch, account_id: this.accountId,
+      unassigned: this.unassigned ? 'true' : '', record_type: this.recordType,
+      min_amount: String(this.minAmount ?? ''), max_amount: String(this.maxAmount ?? ''), payment_status: this.paymentStatus,
+    };
+    if (this.report.period === 'custom') { filters['start'] = this.report.start; filters['end'] = this.report.end; }
+    return filters;
+  }
+
+  filterSummary(): string {
+    const parts: string[] = [];
+    if (this.appliedSearch) parts.push(`Búsqueda: ${this.appliedSearch}`);
+    if (this.selectedCategories.length) parts.push(`Categorías: ${this.selectedCategories.map(id => this.categories().find(category => category.id === id)?.name ?? id).join(', ')}`);
+    if (this.recordType) parts.push(this.recordType === 'expense' ? 'Gastos cotidianos' : 'Cuotas');
+    if (this.accountId) parts.push(`Cuenta: ${this.accounts().find(account => account.id === this.accountId)?.name ?? this.accountId}`);
+    if (this.unassigned) parts.push('Gastos sin cuenta');
+    if (this.minAmount !== '' && this.minAmount !== null) parts.push(`Mínimo: ${this.minAmount}`);
+    if (this.maxAmount !== '' && this.maxAmount !== null) parts.push(`Máximo: ${this.maxAmount}`);
+    if (this.paymentStatus) parts.push(`Estado: ${this.status(this.paymentStatus)}`);
+    return parts.length ? parts.join(' · ') : 'Sin filtros adicionales';
+  }
+
+  async exportFile(): Promise<void> {
+    if (this.exporting() || !this.report || !this.data() || !this.householdId) return;
+    const id = ++this.exportId;
+    const request = this.requestId;
+    const format = this.exportFormat;
+    const household = this.householdId;
+    const filters = { ...this.historyFilters(), file_format: format };
+    this.exporting.set(true); this.exportError.set(''); this.exportMessage.set('');
+    try {
+      const response = await this.finance.download('reports/export/', filters);
+      if (id !== this.exportId || request !== this.requestId || household !== this.auth.activeHousehold()?.id || !response.body) return;
+      const filename = this.downloadName(response.headers.get('Content-Disposition'), format);
+      const url = URL.createObjectURL(response.body);
+      try {
+        const anchor = document.createElement('a');
+        anchor.href = url; anchor.download = filename; anchor.hidden = true;
+        document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+      this.exportMessage.set('Se inició la descarga.');
+    } catch (error) {
+      const message = await this.exportFailure(error);
+      if (id === this.exportId && request === this.requestId && household === this.auth.activeHousehold()?.id) this.exportError.set(message);
+    } finally { if (id === this.exportId) this.exporting.set(false); }
+  }
+
+  private downloadName(header: string | null, format: 'xlsx' | 'csv'): string {
+    const encoded = header?.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1];
+    const name = header?.match(/filename\s*=\s*(?:"([^"]*)"|([^;]*))/i);
+    let filename = name?.[1] ?? name?.[2]?.trim() ?? '';
+    if (encoded) { try { filename = decodeURIComponent(encoded); } catch { /* Use the plain filename. */ } }
+    filename = filename.replace(/[\/\\<>:"|?*\x00-\x1f\x7f]/g, '_').trim().replace(/^\.+/, '_');
+    return filename && filename.toLowerCase().endsWith('.' + format) ? filename : `historial.${format}`;
+  }
+
+  private async exportFailure(error: unknown): Promise<string> {
+    if (!(error instanceof HttpErrorResponse)) return 'No se pudo generar el archivo. Revisá la conexión y reintentá.';
+    if (error.status === 401) return 'Tu sesión terminó. Ingresá nuevamente para exportar.';
+    if (error.status === 403) return 'Tu rol no permite exportar reportes.';
+    if (error.status === 0) return 'No se pudo conectar con el servidor. Reintentá.';
+    try {
+      const body = error.error instanceof Blob ? JSON.parse(await error.error.text()) : error.error;
+      const fields = body?.error?.fields ?? body;
+      if (fields?.limit) return 'La exportación supera el máximo de 10.000 registros. Reducí el período o aplicá filtros.';
+      if (fields?.xlsx) return 'Excel no admite los importes o fechas de estos resultados. Elegí CSV o ajustá los filtros.';
+    } catch { /* Show the generic error below. */ }
+    return 'No se pudo generar el archivo. Revisá los filtros e intentá nuevamente.';
   }
   sort(field: 'date' | 'description' | 'category' | 'amount'): void { this.ordering = (this.ordering === field ? '-' + field : field) as HistoryOrdering; this.applyFilters(); }
   ariaSort(field: string): 'ascending' | 'descending' | null { return this.ordering === field ? 'ascending' : this.ordering === '-' + field ? 'descending' : null; }
@@ -195,5 +287,5 @@ export class HistoryReportComponent implements OnChanges, OnDestroy {
   range(data: HistoryResponse): string { return data.count ? `${(this.page - 1) * this.pageSize + 1}–${(this.page - 1) * this.pageSize + data.results.length} de ${data.count} registros` : '0 registros'; }
   formatDate(value: string): string { const [year, month, day] = value.split('-'); return `${day}/${month}/${year}`; }
   status(value: string | null): string { return value === 'paid' ? 'Pagada' : value === 'partial' ? 'Parcial' : value === 'pending' ? 'Pendiente' : 'Sin estado'; }
-  ngOnDestroy(): void { clearTimeout(this.searchTimer); this.requestId++; this.optionsRequestId++; }
+  ngOnDestroy(): void { clearTimeout(this.searchTimer); this.requestId++; this.optionsRequestId++; this.exportId++; }
 }
