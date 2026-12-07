@@ -2,9 +2,13 @@ import { ChangeDetectionStrategy, Component, effect, inject, NgZone, signal } fr
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
-import { FinanceService, FinancialAccount, Operation, Summary, cents, financeError, localDate, money } from '../../core/finance.service';
+import { FinanceService, FinancialAccount, MonthlyInstallment, Operation, Summary, cents, financeError, localDate, money } from '../../core/finance.service';
 
 import { PeriodSelectorComponent } from '../../shared/period-selector.component';
+
+type ExpenseItem =
+  | { type: 'expense'; date: string; id: string; amount: string; operation: Operation }
+  | { type: 'installment'; date: string; id: string; amount: string; installment: MonthlyInstallment };
 
 @Component({
   imports: [PeriodSelectorComponent, RouterLink, FormsModule],
@@ -28,9 +32,14 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
     @if (summary(); as data) {
       <section class="dashboard-kpis mt-6" aria-label="Resumen financiero">
         <article class="available-card" data-testid="available-balance">
-          <h2 class="text-base font-semibold text-teal-100">Disponible actual</h2>
-          <p class="kpi-amount available-amount">{{ money(data.general_available, data.currency) }}</p>
-          <p class="mt-4 text-sm text-teal-100">Dinero disponible acumulado</p>
+          <h2 class="text-base font-semibold text-teal-100">Disponible para gastar</h2>
+          <p class="kpi-amount available-amount">{{ money(data.spendable, data.currency) }}</p>
+          <dl class="mt-4 grid gap-2 text-sm text-teal-100">
+            <div class="flex flex-wrap justify-between gap-x-3"><dt>Fondos reales actuales</dt><dd>{{ money(data.general_available, data.currency) }}</dd></div>
+            <div class="flex flex-wrap justify-between gap-x-3"><dt>Cuotas pendientes del mes actual</dt><dd>{{ money(data.pending_current_month, data.currency) }}</dd></div>
+            @if (hasOverdue(data)) { <div class="flex flex-wrap justify-between gap-x-3"><dt>Cuotas vencidas anteriores</dt><dd>{{ money(data.pending_overdue, data.currency) }}</dd></div> }
+          </dl>
+          @if (data.month !== data.funds_as_of.slice(0, 7)) { <p class="mt-3 text-xs text-teal-100">Disponible actual al {{ data.funds_as_of }}.</p> }
         </article>
         <article class="finance-card" data-testid="monthly-income">
           <h2 class="text-sm font-semibold text-slate-500">Ingresos totales</h2>
@@ -45,8 +54,8 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
           <h2 class="text-sm font-semibold text-slate-500">Gastos de este mes</h2>
           <p class="kpi-amount">{{ money(data.expense, data.currency) }}</p>
           <p class="mt-3 text-sm text-slate-500">Resultado mensual · {{ money(data.net, data.currency) }}</p>
-          @for (expense of expenses().slice(0, 5); track expense.id) { <div class="flex justify-between gap-3 py-2 text-sm" data-testid="recent-expense"><span class="min-w-0 break-words">{{ expense.description || expense.category_name }}</span><strong class="shrink-0">{{ money(expense.amount) }}</strong></div> } @empty { <p class="mt-3 text-sm text-slate-500">No hay gastos registrados este mes.</p> }
-          @if (expenses().length) { <button class="mt-3 underline text-sm" (click)="showExpenses.set(true)">Ver todos</button> }
+          @for (item of expenseItems(data).slice(0, 5); track item.type + item.id) { <div class="flex justify-between gap-3 py-2 text-sm" data-testid="recent-expense"><span class="min-w-0 break-words">@if (item.type === 'installment') { {{ item.installment.description }} · Cuota {{ item.installment.number }}/{{ item.installment.installments_count }}<span class="block text-xs text-slate-500">{{ installmentStatus(item.installment) }}</span> } @else { {{ item.operation.description || item.operation.category_name }} }</span><strong class="shrink-0">{{ money(item.amount, data.currency) }}</strong></div> } @empty { <p class="mt-3 text-sm text-slate-500">No hay gastos registrados este mes.</p> }
+          @if (expenseItems(data).length) { <button class="mt-3 underline text-sm" (click)="showExpenses.set(true)">Ver todos</button> }
         </article>
       </section>
       <section class="finance-card mt-6" aria-label="Actividad entre cobros">
@@ -85,7 +94,7 @@ import { PeriodSelectorComponent } from '../../shared/period-selector.component'
           </section>
         }
       }
-      @if (showExpenses()) { <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" (click)="showExpenses.set(false)" (keydown.escape)="showExpenses.set(false)"><section role="dialog" aria-modal="true" aria-labelledby="expenses-title" class="finance-card w-full max-w-2xl max-h-[85vh] overflow-auto" (click)="$event.stopPropagation()"><div class="flex justify-between gap-3"><h2 id="expenses-title" class="text-xl font-bold">Gastos del mes</h2><button autofocus (click)="showExpenses.set(false)">Cerrar</button></div>@for (expense of expenses(); track expense.id) { <div data-testid="expense-detail" class="border-b border-slate-200 dark:border-slate-700 py-3 flex justify-between gap-3"><div class="min-w-0 break-words"><p>{{ expense.description || expense.category_name }}</p><p class="text-sm text-slate-500">{{ expense.effective_date }} · {{ expense.category_name }} · {{ expense.account_name || 'Sin asignar' }}</p></div><strong class="shrink-0">{{ money(expense.amount) }}</strong></div> }</section></div> }
+      @if (showExpenses()) { <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" (click)="showExpenses.set(false)" (keydown.escape)="showExpenses.set(false)"><section role="dialog" aria-modal="true" aria-labelledby="expenses-title" class="finance-card w-full max-w-2xl max-h-[85vh] overflow-auto" (click)="$event.stopPropagation()"><div class="flex justify-between gap-3"><h2 id="expenses-title" class="text-xl font-bold">Gastos del mes</h2><button autofocus (click)="showExpenses.set(false)">Cerrar</button></div>@if (data.month !== data.funds_as_of.slice(0, 7) && data.selected_month_installments.length) { <p class="mt-2 text-xs text-slate-500">El estado de las cuotas corresponde al {{ data.funds_as_of }}.</p> }@for (item of expenseItems(data); track item.type + item.id) { <div data-testid="expense-detail" class="border-b border-slate-200 dark:border-slate-700 py-3 flex justify-between gap-3"><div class="min-w-0 break-words">@if (item.type === 'installment') { <p>{{ item.installment.description }} · Cuota {{ item.installment.number }}/{{ item.installment.installments_count }}</p><p class="text-sm text-slate-500">{{ item.date }} · {{ installmentStatus(item.installment) }}</p> } @else { <p>{{ item.operation.description || item.operation.category_name }}</p><p class="text-sm text-slate-500">{{ item.date }} · {{ item.operation.category_name }} · {{ item.operation.account_name || 'Sin asignar' }}</p> }</div><strong class="shrink-0">{{ money(item.amount, data.currency) }}</strong></div> }</section></div> }
       <section class="finance-card mt-6 mb-20" aria-label="Resumen de compras en cuotas">
         <h2 class="text-xl font-bold">Compras en cuotas</h2>
         @for (purchase of data.installment_purchases ?? []; track purchase.id) {
@@ -156,6 +165,15 @@ export class DashboardPageComponent {
     ]), account.currency);
   }
   incomeAccounts(data: Summary): FinancialAccount[] { return data.accounts.filter(account => cents(account.monthly_income ?? '0') !== 0n || account.recurring_income_amount != null); }
+  hasOverdue(data: Summary): boolean { return cents(data.pending_overdue) !== 0n; }
+  expenseItems(data: Summary): ExpenseItem[] {
+    const expenses: ExpenseItem[] = this.expenses().map(operation => ({ type: 'expense', date: operation.effective_date, id: operation.id, amount: operation.amount, operation }));
+    const installments: ExpenseItem[] = data.selected_month_installments.map(installment => ({ type: 'installment', date: installment.due_date, id: installment.id, amount: installment.amount, installment }));
+    return [...expenses, ...installments].sort((a, b) => b.date.localeCompare(a.date) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
+  }
+  installmentStatus(installment: MonthlyInstallment): string {
+    return ({ pending: 'Pendiente', partial: 'Parcialmente pagada', paid: 'Pagada' } as const)[installment.status];
+  }
   private sumAmounts(amounts: string[]): string {
     const total = amounts.reduce((sum, amount) => sum + cents(amount), 0n);
     const absolute = total < 0n ? -total : total;

@@ -11,7 +11,7 @@ import { DashboardPageComponent } from '../home/dashboard-page.component';
 
 const account: FinancialAccount = { id: 'account-a', name: 'Efectivo', kind: 'cash', currency: 'ARS', description: '', is_active: true, balance: '0.00' };
 const operation: Operation = { id: 'operation-a', type: 'expense', amount: '10.25', currency: 'ARS', effective_date: '2026-10-09', description: '', account_id: account.id, destination_id: null, category_id: 'expense-a', account_name: account.name, destination_name: null, category_name: 'Alimentos', creator_name: 'Persona', status: 'posted', revision: 1, can_edit: true };
-const emptySummary: Summary = { general_available: '0.00', available_balances: [{ currency: 'ARS', amount: '0.00' }], currency: 'ARS', month: '2026-10', balance: '0.00', income: '0.00', expense: '0.00', net: '0.00', count: 0, accounts: [], recent: [], distribution: [] };
+const emptySummary: Summary = { general_available: '0.00', funds_as_of: '2026-10-01', pending_current_month: '0.00', pending_overdue: '0.00', spendable: '0.00', selected_month_installments: [], available_balances: [{ currency: 'ARS', amount: '0.00' }], currency: 'ARS', month: '2026-10', balance: '0.00', income: '0.00', expense: '0.00', net: '0.00', count: 0, accounts: [], recent: [], distribution: [] };
 
 describe('financial screens', () => {
   let auth: { activeHousehold: ReturnType<typeof signal<{id: string; name: string} | null>> };
@@ -158,7 +158,7 @@ describe('financial screens', () => {
   });
 
   it('renders only dashboard totals, income by account and purchase progress', async () => {
-    finance.read.mockResolvedValue({ ...emptySummary, general_available: '123.45', balance: '999.00', available_balances: [{ currency: 'ARS', amount: '123.45' }], income: '100.00', expense: '150.25', net: '-50.25', accounts: [{ ...account, name: 'Banco', monthly_income: '100.00' }], installment_purchases: [{ id: 'purchase-a', description: 'Heladera', card_name: 'Visa', creditor: '', amount: '600.00', installments_count: 6, paid_installments: 2, remaining_installments: 4, paid_amount: '225.00', pending_amount: '375.00' }] });
+    finance.read.mockResolvedValue({ ...emptySummary, spendable: '123.45', general_available: '123.45', balance: '999.00', available_balances: [{ currency: 'ARS', amount: '123.45' }], income: '100.00', expense: '150.25', net: '-50.25', accounts: [{ ...account, name: 'Banco', monthly_income: '100.00' }], installment_purchases: [{ id: 'purchase-a', description: 'Heladera', card_name: 'Visa', creditor: '', amount: '600.00', installments_count: 6, paid_installments: 2, remaining_installments: 4, paid_amount: '225.00', pending_amount: '375.00' }] });
     const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
     expect(element.querySelector('[data-testid="available-balance"]')?.textContent).toContain('123,45');
@@ -175,7 +175,32 @@ describe('financial screens', () => {
     expect(element.querySelectorAll('.dashboard-kpis > article')).toHaveLength(3);
     expect(element.querySelectorAll('section')).toHaveLength(3);
     for (const title of ['Resultado del mes', 'Cuentas y saldos', 'Gastos por categoría', 'Últimos movimientos', 'Próximos gastos recurrentes']) expect(element.textContent).not.toContain(title);
-    expect(element.textContent).toContain('Dinero disponible acumulado');
+    expect(element.textContent).toContain('Fondos reales actuales');
+  });
+
+  it('combines installments and expenses while displaying current reservations', async () => {
+    finance.read.mockResolvedValue({ ...emptySummary, month: '2026-09', funds_as_of: '2026-10-01',
+      general_available: '30.00', spendable: '-10.00', pending_current_month: '25.00', pending_overdue: '15.00', expense: '75.00',
+      selected_month_installments: [
+        { id: 'i1', description: 'Compra', number: 1, installments_count: 3, due_date: '2026-09-20', amount: '40.00', paid_amount: '10.00', pending_amount: '30.00', status: 'partial', is_overdue: true },
+        { id: 'i2', description: 'Otra compra', number: 2, installments_count: 3, due_date: '2026-09-10', amount: '20.00', paid_amount: '20.00', pending_amount: '0.00', status: 'paid', is_overdue: false },
+      ],
+    });
+    finance.all.mockResolvedValue([{ ...operation, id: 'expense', description: 'Comida', amount: '15.00', effective_date: '2026-09-15', account_id: null, account_name: null }]);
+    const fixture = TestBed.createComponent(DashboardPageComponent); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    const available = element.querySelector('[data-testid="available-balance"]')!;
+    expect(available.textContent).toContain('−$ 10,00');
+    expect(available.textContent).toContain('Cuotas vencidas anteriores');
+    expect(available.textContent).toContain('2026-10-01');
+    const rows = Array.from(element.querySelectorAll('[data-testid="recent-expense"]'));
+    expect(rows.map(row => row.textContent)).toEqual([expect.stringContaining('Compra · Cuota 1/3'), expect.stringContaining('Comida'), expect.stringContaining('Otra compra · Cuota 2/3')]);
+    expect(rows[0].textContent).toContain('Parcialmente pagada');
+    expect(rows[2].textContent).toContain('Pagada');
+    expect(element.querySelector('[data-testid="monthly-expense"] .kpi-amount')?.textContent).toContain('75,00');
+    fixture.componentInstance.showExpenses.set(true); fixture.detectChanges();
+    expect(element.querySelectorAll('[data-testid="expense-detail"]')).toHaveLength(3);
+    expect(element.querySelector('[role="dialog"]')?.textContent).toContain('El estado de las cuotas corresponde al 2026-10-01');
   });
 
   it('shows actual, pending and projected income separately from opening balances', async () => {

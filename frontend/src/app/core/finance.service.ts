@@ -30,12 +30,19 @@ export interface FinancialInterval {
   empty_before_receipt: boolean; opening: string; income: string; expense: string;
   other: string; closing: string;
 }
+export interface MonthlyInstallment {
+  id: string; description: string; number: number; installments_count: number; due_date: string;
+  amount: string; paid_amount: string; pending_amount: string;
+  status: 'pending' | 'partial' | 'paid'; is_overdue: boolean;
+}
 export interface Summary {
   installment_purchases?: InstallmentPurchaseSummary[]; upcoming_recurring?: RecurringOccurrence[];
   available_balances: { currency: string; amount: string }[]; card_pending?: string;
   upcoming_installments?: CardInstallment[]; currency: string; month: string; balance: string;
   income: string; expense: string; net: string; count: number; accounts: FinancialAccount[];
   general_available: string;
+  funds_as_of: string; pending_current_month: string; pending_overdue: string;
+  spendable: string; selected_month_installments: MonthlyInstallment[];
   financial_intervals?: FinancialInterval[];
   recent: Operation[]; distribution: { name: string; amount: string }[];
   pending_recurring_income?: string;
